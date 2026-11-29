@@ -82,6 +82,7 @@ class AppServices {
   final FocusMode focus = FocusMode();
   late final TintController tint = TintController(prefs);
   late final PulseController pulse = PulseController(prefs);
+  late final ReduceMotion reduceMotion = ReduceMotion(prefs);
   final Messages messages = Messages();
 
   final UpdateController updates;

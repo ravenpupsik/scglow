@@ -176,8 +176,7 @@ class CoverArt {
 
   final ui.Image spot, bright;
 
-  // A more heavily blurred copy for the halo under the Focus cover; its
-  // opaque body is FocusGeo.haloBody of the image and the edge is feathered.
+  // 64 px, r=12 blur, S×1.20 V×1.15, radial alpha 0.55 — Focus glow.
   final ui.Image glow;
   final Color? dominant;
 
@@ -244,19 +243,19 @@ class CoverArt {
   }
 
   static const inset = 0.06, corner = 0.12, featherSigma = 0.025;
-  static const glowSigma = 7.0, glowOut = 128, glowFeather = 0.07;
+  static const glowOut = 128;
+  static const glowSat = 1.20, glowVal = 1.15, glowBlurSigma = 12.0;
 
-  // Blur, upscale and the rounded-rect feather all run in an isolate.
+  // Blur, upscale and the glow all run in an isolate.
   // The UI thread only uploads the finished pixels (no Picture.toImage).
   static Future<CoverArt> build(String url, Uint8List rgba64) async {
     final (spotPx, brightPx, glowPx, dominant) = await Isolate.run(() {
       final d = CoverColor.dominant(rgba64, source);
       final blurred = blur(rgba64, source);
-      final wide = blur(rgba64, source, sigma: glowSigma);
       return (
         feather(blurred, source, out),
         feather(blurred, source, out, gain: brightGain),
-        feather(wide, source, glowOut, inset: (1 - FocusGeo.haloBody) / 2, feather: glowFeather),
+        focusGlow(rgba64, source, glowOut),
         d?.toARGB32(),
       );
     });
@@ -277,6 +276,115 @@ class CoverArt {
       glow: glow,
       dominant: dominant == null ? null : Color(dominant),
     );
+  }
+
+
+  // v6.1 Focus glow: fill a dark frame with a local smear, boost S/V on the
+  // 64 px source, Gaussian σ=12, then a circular alpha of 0.55 to the cover
+  // edge (r=1/1.6) that smoothsteps to 0 on the inscribed circle.
+  static Uint8List focusGlow(Uint8List rgba, int size, int out) {
+    final n = size * size;
+    final luma = Float64List(n);
+    for (var i = 0; i < n; i++) {
+      final o = i * 4;
+      luma[i] = 0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2];
+    }
+    final emit = Float64List(n);
+    for (var i = 0; i < n; i++) {
+      var e = ((luma[i] / 255) - 0.06) / 0.16;
+      if (e < 0) e = 0;
+      if (e > 1) e = 1;
+      emit[i] = e * e * (3 - 2 * e);
+    }
+    final pr = Float64List(n), pg = Float64List(n), pb = Float64List(n), pa = Float64List(n);
+    for (var i = 0; i < n; i++) {
+      final o = i * 4;
+      final e = emit[i];
+      pr[i] = rgba[o] * e;
+      pg[i] = rgba[o + 1] * e;
+      pb[i] = rgba[o + 2] * e;
+      pa[i] = e * 255;
+    }
+    _blurChannel(pr, size, 6);
+    _blurChannel(pg, size, 6);
+    _blurChannel(pb, size, 6);
+    _blurChannel(pa, size, 6);
+    final filled = Uint8List(n * 4);
+    for (var i = 0; i < n; i++) {
+      final o = i * 4;
+      final e = emit[i];
+      final a = math.max(pa[i] / 255.0, 1e-6);
+      final sr = (pr[i] / a).clamp(0.0, 255.0);
+      final sg = (pg[i] / a).clamp(0.0, 255.0);
+      final sb = (pb[i] / a).clamp(0.0, 255.0);
+      filled[o] = (rgba[o] * e + sr * (1 - e)).round().clamp(0, 255);
+      filled[o + 1] = (rgba[o + 1] * e + sg * (1 - e)).round().clamp(0, 255);
+      filled[o + 2] = (rgba[o + 2] * e + sb * (1 - e)).round().clamp(0, 255);
+      filled[o + 3] = 255;
+    }
+    // Boost S and V, then the r=12 blur.
+    _boostSatVal(filled, n, glowSat, glowVal);
+    final blurred = blur(filled, size, sigma: glowBlurSigma);
+
+    final dst = Uint8List(out * out * 4);
+    if (out <= 1 || size <= 0) return dst;
+    final scale = (size - 1) / (out - 1);
+    for (var y = 0; y < out; y++) {
+      final fy = y * scale;
+      final y0 = fy.floor();
+      final y1 = math.min(y0 + 1, size - 1);
+      final ty = fy - y0;
+      for (var x = 0; x < out; x++) {
+        final fx = x * scale;
+        final x0 = fx.floor();
+        final x1 = math.min(x0 + 1, size - 1);
+        final tx = fx - x0;
+        int ch(int xx, int yy, int c) => blurred[(yy * size + xx) * 4 + c];
+        double lerp(int c) {
+          final a = ch(x0, y0, c) * (1 - tx) + ch(x1, y0, c) * tx;
+          final b = ch(x0, y1, c) * (1 - tx) + ch(x1, y1, c) * tx;
+          return a * (1 - ty) + b * ty;
+        }
+
+        final cx = (out - 1) / 2.0, cy = (out - 1) / 2.0;
+        final r = math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (out * 0.50);
+        const rFull = 1.0 / FocusGeo.halo;
+        var fade = 1.0 - ((r - rFull) / (1.0 - rFull)).clamp(0.0, 1.0);
+        fade = fade * fade * (3 - 2 * fade);
+        final o = (y * out + x) * 4;
+        dst[o] = lerp(0).round().clamp(0, 255);
+        dst[o + 1] = lerp(1).round().clamp(0, 255);
+        dst[o + 2] = lerp(2).round().clamp(0, 255);
+        dst[o + 3] = (fade * FocusGeo.haloAlpha * 255).round().clamp(0, 255);
+      }
+    }
+    return dst;
+  }
+
+  static void _boostSatVal(Uint8List rgb, int n, double satK, double valK) {
+    for (var i = 0; i < n; i++) {
+      final o = i * 4;
+      final r = rgb[o] / 255.0, g = rgb[o + 1] / 255.0, b = rgb[o + 2] / 255.0;
+      final mx = math.max(r, math.max(g, b));
+      final mn = math.min(r, math.min(g, b));
+      final df = mx - mn;
+      final s = mx > 1e-8 ? df / math.max(mx, 1e-8) : 0.0;
+      final s2 = (s * satK).clamp(0.0, 1.0);
+      final v2 = (mx * valK).clamp(0.0, 1.0);
+      double rr, gg, bb;
+      if (df <= 1e-8) {
+        rr = gg = bb = v2;
+      } else {
+        final k = v2 * s2 / df;
+        final base = v2 * (1 - s2);
+        rr = base + (r - mn) * k;
+        gg = base + (g - mn) * k;
+        bb = base + (b - mn) * k;
+      }
+      rgb[o] = (rr * 255).round().clamp(0, 255);
+      rgb[o + 1] = (gg * 255).round().clamp(0, 255);
+      rgb[o + 2] = (bb * 255).round().clamp(0, 255);
+    }
   }
 
   // Bilinear scale of a square image, then a blurred rounded-rect alpha mask.
@@ -825,8 +933,10 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final system = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final app = AppScope.of(context);
+    app.reduceMotion.applySystem(system);
+    _reduce = app.reduceMotion.value;
     if (app != _app) {
       _unlisten();
       _app = app;
@@ -834,6 +944,7 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
       app.player.position.addListener(_onPosition);
       app.window.active.addListener(_sync);
       app.pulse.addListener(_sync);
+      app.reduceMotion.addListener(_sync);
     }
     _sync();
   }
@@ -855,6 +966,7 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
     a.player.position.removeListener(_onPosition);
     a.window.active.removeListener(_sync);
     a.pulse.removeListener(_sync);
+    a.reduceMotion.removeListener(_sync);
   }
 
   bool get _want {
@@ -963,12 +1075,12 @@ class CoverBackground extends StatelessWidget {
 
   final CoverScene? scene;
 
-  // Focus mode progress, 0..1: the blurred spot zooms by FocusGeo.zoom.
+  // Focus mode progress, 0..1.
   final Animation<double>? focus;
 
-  // Focus enter/exit, 0..1 over 400 ms: the main wash fades to a static dark
-  // base. While Focus is open the wash is not built, so a track change cannot
-  // recolour or animate it.
+  // Glow / Focus-wash fade (Interval of the 540 ms controller, or 150 ms
+  // when motion is reduced). The Focus wash stays up while this is 1 and
+  // cross-fades on a track change.
   final Animation<double>? glow;
 
   static const coverShare = 0.70;
@@ -998,8 +1110,7 @@ class CoverBackground extends StatelessWidget {
     final f = focus ?? kAlwaysDismissedAnimation;
     final g = glow ?? kAlwaysDismissedAnimation;
     return ListenableBuilder(
-      // Once Focus is open, ignore art so a track change cannot rebuild the wash.
-      listenable: Listenable.merge([app.tint, app.focus, g, if (!app.focus.isOn) s.art]),
+      listenable: Listenable.merge([app.tint, app.focus, g, s.art]),
       builder: (context, _) {
         Widget wash() {
           // The fading wash on the way into Focus is a snapshot; do not tint
@@ -1053,10 +1164,32 @@ class CoverBackground extends StatelessWidget {
           );
         }
 
+        Widget focusWash() {
+          final art = app.tint.value ? s.art.value : null;
+          final d = art?.dominant;
+          final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
+          return _crossfade(
+            RepaintBoundary(
+              key: ValueKey('focus-wash|${tint.toARGB32()}|${c.washBase.toARGB32()}'),
+              child: CustomPaint(
+                painter: WashPainter(
+                  tint: tint,
+                  base: c.washBase,
+                  dot: c.washDot,
+                  dither: true,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+        }
+
         return Stack(
           fit: StackFit.expand,
           children: [
             const ColoredBox(key: ValueKey('focus-base'), color: AgColors.nightWash),
+            if (g.value > 0)
+              FadeTransition(opacity: g, child: TickerMode(enabled: g.value > 0, child: focusWash())),
             if (g.value < 1)
               FadeTransition(
                 opacity: ReverseAnimation(g),
@@ -1070,9 +1203,19 @@ class CoverBackground extends StatelessWidget {
 }
 
 class WashPainter extends CustomPainter {
-  WashPainter({required this.tint, required this.base, required this.dot});
+  WashPainter({
+    required this.tint,
+    required this.base,
+    required this.dot,
+    this.dither = false,
+    this.origin = Offset.zero,
+    this.windowSize,
+  });
 
   final Color tint, base, dot;
+  final bool dither;
+  final Offset origin;
+  final Size? windowSize;
 
   static double mixAt(double r) {
     final t = ((r - 0.15) / 1.05).clamp(0.0, 1.0);
@@ -1081,17 +1224,22 @@ class WashPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final space = windowSize ?? size;
     final rect = Offset.zero & size;
-    final centre = Offset(size.width * 0.50, size.height * 0.42);
-    final rx = size.width * 0.55, ry = size.height * 0.62;
+    canvas.save();
+    canvas.clipRect(rect, doAntiAlias: false);
+    canvas.translate(-origin.dx, -origin.dy);
+    final centre = Offset(space.width * 0.50, space.height * 0.42);
+    final rx = space.width * 0.55, ry = space.height * 0.62;
     const steps = 24;
     final stops = [for (var i = 0; i <= steps; i++) i / steps];
     final m = Matrix4.identity()
       ..translateByDouble(centre.dx, centre.dy, 0, 1)
       ..scaleByDouble(1, ry / rx, 1, 1)
       ..translateByDouble(-centre.dx, -centre.dy, 0, 1);
+    final washRect = Offset.zero & space;
     canvas.drawRect(
-      rect,
+      washRect,
       Paint()
         ..shader = ui.Gradient.radial(
           centre,
@@ -1102,11 +1250,36 @@ class WashPainter extends CustomPainter {
           m.storage,
         ),
     );
-    DotGridPainter(dot, dot: 1.3).paint(canvas, size);
+    if (dither) {
+      DitherTile.ensure();
+      final img = DitherTile.image;
+      if (img != null) {
+        canvas.drawRect(
+          washRect,
+          Paint()
+            ..shader = ui.ImageShader(
+              img,
+              TileMode.repeated,
+              TileMode.repeated,
+              Matrix4.identity().storage,
+            )
+            ..blendMode = BlendMode.hardLight,
+        );
+      }
+    } else {
+      DotGridPainter(dot, dot: 1.3).paint(canvas, space);
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(WashPainter old) => old.tint != tint || old.base != base || old.dot != dot;
+  bool shouldRepaint(WashPainter old) =>
+      old.tint != tint ||
+      old.base != base ||
+      old.dot != dot ||
+      old.dither != dither ||
+      old.origin != origin ||
+      old.windowSize != windowSize;
 }
 
 class _Spot extends StatelessWidget {
@@ -1138,3 +1311,29 @@ class _Spot extends StatelessWidget {
     );
   }
 }
+
+class DitherTile {
+  static ui.Image? image;
+  static bool _loading = false;
+  static const size = 256;
+
+  static void ensure() {
+    if (image != null || _loading) return;
+    _loading = true;
+    final px = Uint8List(size * size * 4);
+    final rng = math.Random(11);
+    for (var i = 0; i < size * size; i++) {
+      final u1 = math.max(rng.nextDouble(), 1e-12);
+      final u2 = rng.nextDouble();
+      final g = math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2) * 0.45;
+      final v = (128 + g).round().clamp(0, 255);
+      final o = i * 4;
+      px[o] = px[o + 1] = px[o + 2] = v;
+      px[o + 3] = 255;
+    }
+    ui.decodeImageFromPixels(px, size, size, ui.PixelFormat.rgba8888, (img) {
+      image = img;
+    });
+  }
+}
+

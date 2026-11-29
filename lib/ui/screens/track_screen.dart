@@ -5,6 +5,7 @@ import '../../app/marks.dart';
 import '../../app/track_details.dart';
 import '../../core/models.dart';
 import '../format.dart';
+import '../focus_view.dart';
 import '../theme/tokens.dart';
 import '../widgets/art_image.dart';
 import '../widgets/buttons.dart';
@@ -112,9 +113,12 @@ class _TrackScreenState extends State<TrackScreen> {
         return LayoutBuilder(builder: (context, box) {
           final layout = _Layout(wide: wide, width: box.maxWidth,
               otherPlaying: !_isCurrent);
-          return wide
-              ? _wide(context, details, layout, box)
-              : _narrow(context, details, layout);
+          return FocusChrome(
+            layer: FocusChromeLayer.list,
+            child: wide
+                ? _wide(context, details, layout, box)
+                : _narrow(context, details, layout),
+          );
         });
       },
     );

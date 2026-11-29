@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_services.dart';
 import '../../app/ui_state.dart';
 import '../../core/models.dart';
+import '../focus_view.dart';
 import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/glass.dart';
@@ -37,9 +38,12 @@ class QueueScreen extends StatelessWidget {
             children: [
               PageHeader(title: 'Queue'),
               Expanded(
-                child: EmptyMessage(
-                  title: 'Queue is empty',
-                  body: 'Play something from Likes or a playlist.',
+                child: FocusChrome(
+                  layer: FocusChromeLayer.list,
+                  child: EmptyMessage(
+                    title: 'Queue is empty',
+                    body: 'Play something from Likes or a playlist.',
+                  ),
                 ),
               ),
             ],
@@ -70,6 +74,11 @@ class QueueScreen extends StatelessWidget {
                 ),
               ),
             ),
+            Positioned.fill(
+              child: FocusChrome(
+                layer: FocusChromeLayer.list,
+                child: Stack(
+                  children: [
             Positioned(
                 left: Dp.hPad + 2, top: _npTop, child: caption('Now playing')),
             Positioned(
@@ -92,6 +101,10 @@ class QueueScreen extends StatelessWidget {
                       body: 'Up next was cleared.',
                     )
                   : UpNextList(tracks: upNext, debugDrag: debugDrag),
+            ),
+                  ],
+                ),
+              ),
             ),
           ],
         );

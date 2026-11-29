@@ -5,6 +5,7 @@ import '../../app/library_controller.dart';
 import '../../app/search_index.dart';
 import '../../app/ui_state.dart';
 import '../../core/errors.dart';
+import '../focus_view.dart';
 import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/icons.dart';
@@ -136,7 +137,7 @@ class _LikesScreenState extends State<LikesScreen> {
                 ],
               ),
             ),
-            Expanded(child: body),
+            Expanded(child: FocusChrome(layer: FocusChromeLayer.list, child: body)),
           ],
         );
       },

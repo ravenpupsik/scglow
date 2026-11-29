@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../app/app_services.dart';
@@ -399,41 +397,38 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   int? _preloaded;
   late final AnimationController _anim = AnimationController(
     vsync: this,
-    duration: Dp.panelAnim,
-  );
-  late final Animation<double> _t = CurvedAnimation(
-    parent: _anim,
-    curve: Curves.easeOutCubic,
+    duration: FocusGeo.panelOpen,
+    reverseDuration: FocusGeo.panelClose,
   );
   late final AnimationController _focusAnim = AnimationController(
     vsync: this,
     duration: FocusGeo.enter,
     reverseDuration: FocusGeo.exit,
   );
-  late final Animation<double> _f = CurvedAnimation(
+  late final Animation<double> _glowFade = CurvedAnimation(
     parent: _focusAnim,
-    curve: Curves.easeOutCubic,
+    curve: FocusGeo.glowInterval,
   );
-  late final AnimationController _glowAnim = AnimationController(
-    vsync: this,
-    duration: FocusGeo.glow,
+  late final Animation<double> _heroFade = CurvedAnimation(
+    parent: _focusAnim,
+    curve: FocusGeo.heroInterval,
   );
-  late final Animation<double> _g = CurvedAnimation(
-    parent: _glowAnim,
-    curve: Curves.easeInOut,
-  );
-  // 1 while the capsule and the close button are shown in focus mode.
-  late final AnimationController _chrome = AnimationController(
-    vsync: this,
-    value: 1,
-  );
-  Timer? _idle;
-  bool _pressingBar = false;
+  bool _chromeOffstage = false;
 
   bool get _wantOpen =>
       (_app?.panel.isOpen ?? false) && _app?.player.current != null;
 
-  bool get _reduce => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  bool get _reduce {
+    final system = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _app?.reduceMotion.applySystem(system);
+    return _app?.reduceMotion.value ?? system;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _focusAnim.addStatusListener(_onFocusStatus);
+  }
 
   @override
   void didChangeDependencies() {
@@ -448,26 +443,29 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       );
     }
     if (app != _app) {
-      _coverCache = null;
       _barCache = null;
       _app?.panel.removeListener(_sync);
       _app?.player.removeListener(_sync);
       _app?.focus.removeListener(_syncFocus);
+      _app?.reduceMotion.removeListener(_onReduce);
       _app?.updates.onSilentOffer = null;
       _app = app;
       app.panel.addListener(_sync);
       app.player.addListener(_sync);
       app.focus.addListener(_syncFocus);
+      app.reduceMotion.addListener(_onReduce);
       app.updates.onSilentOffer = _onSilentOffer;
       _anim.value = _wantOpen ? 1 : 0;
       _focusAnim.value = app.focus.isOn ? 1 : 0;
-      _glowAnim.value = app.focus.isOn ? 1 : 0;
+      _chromeOffstage = app.focus.isOn && !_reduce;
     }
     _preload();
   }
 
-  // Decode the sharp cover of the current and the next track, so entering
-  // Focus or switching tracks in it never waits on the network.
+  void _onReduce() {
+    if (mounted) setState(() {});
+  }
+
   void _preload() {
     final t = _app?.player.current;
     if (t == null || t.id == _preloaded) return;
@@ -489,14 +487,21 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       app.focus.exit();
     }
     if (mounted) _preload();
+    _drivePanel();
+  }
+
+  void _drivePanel() {
+    final app = _app;
+    if (app == null) return;
     final target = _wantOpen ? 1.0 : 0.0;
-    if (_anim.value == target && !_anim.isAnimating) return;
+    if (target == 1 && app.focus.isOn && _focusAnim.value < 1) return;
+    if ((_anim.value - target).abs() < 1e-6 && !_anim.isAnimating) return;
     if (_reduce) {
-      _anim.value = target;
+      _anim.animateTo(target, duration: FocusGeo.reduced, curve: Curves.linear);
     } else if (target == 1) {
-      _anim.forward();
+      _anim.animateTo(1, duration: FocusGeo.panelOpen * (1 - _anim.value), curve: Curves.easeOutCubic);
     } else {
-      _anim.reverse();
+      _anim.animateTo(0, duration: FocusGeo.panelClose * _anim.value, curve: Curves.easeInCubic);
     }
   }
 
@@ -508,69 +513,63 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       app.focus.exit();
       return;
     }
+    _driveFocus(on);
+  }
+
+  void _driveFocus(bool on) {
     if (_reduce) {
-      _focusAnim.value = on ? 1 : 0;
-      _glowAnim.value = on ? 1 : 0;
-    } else if (on) {
-      _focusAnim.forward();
-      _glowAnim.forward();
+      if (_chromeOffstage != on) setState(() => _chromeOffstage = on);
+      _focusAnim
+        ..duration = FocusGeo.reduced
+        ..reverseDuration = FocusGeo.reduced
+        ..animateTo(on ? 1 : 0, duration: FocusGeo.reduced, curve: Curves.linear);
+      return;
+    }
+    _focusAnim.duration = FocusGeo.enter;
+    _focusAnim.reverseDuration = FocusGeo.exit;
+    if (on) {
+      if (_chromeOffstage) setState(() => _chromeOffstage = false);
+      _focusAnim.animateTo(1, duration: FocusGeo.enter * (1 - _focusAnim.value));
     } else {
-      _focusAnim.reverse();
-      _glowAnim.reverse();
+      _exitFocus();
     }
-    _showChrome(instant: true);
   }
 
-  void _showChrome({bool instant = false}) {
-    _idle?.cancel();
-    if (instant || _reduce) {
-      _chrome.value = 1;
-    } else if (_chrome.value < 1) {
-      _chrome.animateTo(1, duration: FocusGeo.show);
+  void _exitFocus() {
+    void run() {
+      _focusAnim.animateTo(0, duration: FocusGeo.exit * _focusAnim.value);
     }
-    if (_app?.focus.isOn ?? false) _idle = Timer(FocusGeo.idle, _hideChrome);
-  }
 
-  void _hideChrome() {
-    if (!mounted || !(_app?.focus.isOn ?? false)) return;
-    if (_pressingBar) return;
-    if (_reduce) {
-      _chrome.value = 0;
+    if (_chromeOffstage) {
+      setState(() => _chromeOffstage = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) run();
+      });
     } else {
-      _chrome.animateTo(0, duration: FocusGeo.hide);
+      run();
     }
   }
 
-  void _onPointer(PointerEvent e) {
-    if (!(_app?.focus.isOn ?? false)) return;
-    _showChrome();
+  void _onFocusStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed &&
+        _focusAnim.value == 1 &&
+        (_app?.focus.isOn ?? false) &&
+        !_reduce) {
+      if (!_chromeOffstage) setState(() => _chromeOffstage = true);
+      _drivePanel();
+    }
+    if (status == AnimationStatus.dismissed && _chromeOffstage) {
+      setState(() => _chromeOffstage = false);
+    }
   }
 
-  // The cover and the bar are rebuilt only when their size changes, not on
-  // every frame of the panel animation that moves them.
-  (double, Widget)? _coverCache;
   (double, Widget)? _barCache;
-
-  Widget _focusCover(AppServices app, double side) {
-    final hit = _coverCache;
-    if (hit != null && hit.$1 == side) return hit.$2;
-    final w = FocusCover(player: app.player, side: side);
-    _coverCache = (side, w);
-    return w;
-  }
 
   Widget _bar(AppServices app, double width) {
     final hit = _barCache;
     if (hit != null && hit.$1 == width) return hit.$2;
-    final w = Listener(
-      onPointerDown: (_) => _pressingBar = true,
-      onPointerUp: (_) {
-        _pressingBar = false;
-        if (_app?.focus.isOn ?? false) _showChrome();
-      },
-      onPointerCancel: (_) => _pressingBar = false,
-      child: RepaintBoundary(child: FloatingPlayer(width: width)),
-    );
+    final w = RepaintBoundary(child: FloatingPlayer(width: width));
     _barCache = (width, w);
     return w;
   }
@@ -593,172 +592,190 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    _idle?.cancel();
+    _focusAnim.removeStatusListener(_onFocusStatus);
     _app?.panel.removeListener(_sync);
     _app?.player.removeListener(_sync);
     _app?.focus.removeListener(_syncFocus);
+    _app?.reduceMotion.removeListener(_onReduce);
     _app?.updates.onSilentOffer = null;
     _anim.dispose();
     _focusAnim.dispose();
-    _glowAnim.dispose();
-    _chrome.dispose();
     _scene?.dispose();
     super.dispose();
+  }
+
+  void _settleChrome() {
+    final on = _app?.focus.isOn ?? false;
+    if (on && _focusAnim.value == 1 && !_focusAnim.isAnimating && !_reduce && !_chromeOffstage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_chromeOffstage && (_app?.focus.isOn ?? false) && _focusAnim.value == 1) {
+          setState(() => _chromeOffstage = true);
+        }
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final c = AgColors.of(context);
+    final reduce = _reduce;
+    _settleChrome();
+    final glowAnim = reduce ? _focusAnim : _glowFade;
     final content = RepaintBoundary(child: ClipRect(child: widget.child));
     return WindowFrame(
       scene: _scene,
-      focus: _f,
-      glow: _g,
+      focus: _focusAnim,
+      glow: glowAnim,
       child: CoverSceneHost(
         scene: _scene!,
-        child: PanelScope(
-          animation: _t,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final size = box.biggest;
-              final panel = RepaintBoundary(
-                child: TrackPanelView(narrow: size.width <= Dp.panelBreakpoint),
-              );
-              final lift = size.height -
-                  FocusGeo.barTop(size) -
-                  Dp.playerH -
-                  Dp.playerBottom;
-              final normalW = PlayerGeo.width(size.width);
-              final wideW = FocusGeo.barWidth(size.width, normalW);
-              final top = _Recede(
-                animation: _f,
-                shift: -12,
-                child: const RepaintBoundary(child: TopBar()),
-              );
-              final drag = Positioned(
-                key: const ValueKey('focus-drag'),
-                left: 0,
-                right: 0,
-                top: 0,
-                height: Dp.topBar,
-                child: ListenableBuilder(
-                  listenable: app.focus,
-                  builder: (context, _) => app.focus.isOn
-                      ? const DragZone()
-                      : const SizedBox.shrink(),
-                ),
-              );
-              return ListenableBuilder(
-                listenable: app.nav,
-                builder: (context, _) {
-                  final maxCol = app.nav.route is TrackRoute
-                      ? Dp.trackColumn
-                      : Dp.column;
-                  final body = AnimatedBuilder(
-                    // Focus on/off switches the bar width once.
-                    animation: Listenable.merge([_t, app.focus]),
-                    builder: (context, _) {
-                      final g = PanelGeo(size, _t.value, maxColumn: maxCol);
-                      final shown = _anim.value > 0;
-                      // Everything below only moves with the panel and Focus
-                      // animations; sizes are fixed for the whole animation, so
-                      // nothing relayouts per frame.
-                      final listOpen =
-                          shown || _anim.status == AnimationStatus.forward;
-                      final listInner = g.listInner(open: listOpen);
-                      final listRest = g.listRestLeft(listInner);
-                      // With the panel open in Focus, the cover and the bar sit
-                      // in the middle of what is left of the window.
-                      final panelAt =
-                          PanelGeo(size, 1, maxColumn: maxCol).panelLeft;
-                      final (restRect, _) = FocusGeo.stage(size, panelAt, 0);
-                      final (coverRect, coverScale) =
-                          FocusGeo.stage(size, panelAt, _t.value);
-                      final freeW =
-                          FocusGeo.freeWidth(size.width, panelAt, _t.value);
-                      final freeEnd = FocusGeo.freeWidth(
-                          size.width, panelAt, _wantOpen ? 1 : 0);
-                      final barW = app.focus.isOn
-                          ? math.min(
-                              wideW,
-                              math.max(Dp.playerMinW,
-                                  freeEnd - 2 * FocusGeo.panelClear),
-                            )
-                          : normalW;
-                      final cover = Positioned.fromRect(
-                        key: const ValueKey('focus-art'),
-                        rect: restRect,
-                        child: IgnorePointer(
-                          child: FadeTransition(
-                            opacity: _f,
-                            child: Transform.translate(
-                              offset: Offset(coverRect.left - restRect.left, 0),
-                              child: Transform.scale(
-                                scale: coverScale,
-                                child: _focusCover(app, FocusGeo.side(size)),
+        child: FocusMotion(
+          focus: _focusAnim,
+          panel: _anim,
+          reduced: reduce,
+          chromeOffstage: _chromeOffstage,
+          child: PanelScope(
+            animation: _anim,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final size = box.biggest;
+                return ListenableBuilder(
+                  listenable: app.nav,
+                  builder: (context, _) {
+                    final maxCol = app.nav.route is TrackRoute ? Dp.trackColumn : Dp.column;
+                    return AnimatedBuilder(
+                      animation: Listenable.merge([_anim, _focusAnim, app.focus]),
+                      builder: (context, _) {
+                        final g = PanelGeo(size, _anim.value, maxColumn: maxCol);
+                        final shown = _anim.value > 0;
+                        final listOpen = shown || _anim.status == AnimationStatus.forward;
+                        final listInner = g.listInner(open: listOpen);
+                        final listRest = g.listRestLeft(listInner);
+                        final lay = FocusLayout.of(size, panelT: _anim.value);
+                        final restCap = FocusLayout.restCapsule(size, PlayerGeo.width(size.width));
+                        final heroT = reduce ? _focusAnim.value : _heroFade.value;
+                        final glowT = glowAnim.value;
+                        final inFocus = _focusAnim.value > 0;
+                        final normalW = PlayerGeo.width(size.width);
+                        final barW = inFocus ? lay.capWidth : normalW;
+                        final startThumb = FocusLayout.thumbOn(restCap);
+                        final coverRect = reduce
+                            ? lay.cover
+                            : Rect.lerp(startThumb, lay.cover, heroT)!;
+                        final coverRadius = reduce
+                            ? FocusGeo.radius
+                            : FocusGeo.thumbRadius +
+                                (FocusGeo.radius - FocusGeo.thumbRadius) * heroT;
+                        final capY = restCap.top + (lay.capsule.top - restCap.top) * heroT;
+                        final capPos = Offset(
+                          inFocus ? lay.capsule.left : restCap.left,
+                          inFocus ? capY : restCap.top,
+                        );
+
+                        Widget chrome = Column(
+                          children: [
+                            const RepaintBoundary(child: TopBar()),
+                            Expanded(
+                              child: Stack(
+                                children: [
+                                  Positioned(
+                                    key: const ValueKey('list-column'),
+                                    left: listRest - Dp.hPad,
+                                    width: listInner + 2 * Dp.hPad,
+                                    top: 0,
+                                    bottom: Dp.contentBottom,
+                                    child: Transform.translate(
+                                      offset: Offset(g.listLeft(listInner) - listRest, 0),
+                                      child: content,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                        ),
-                      );
-                      final capsule = _FocusCapsule(
-                        focus: _f,
-                        chrome: _chrome,
-                        lift: lift,
-                        dx: freeW / 2 - size.width / 2,
-                        bar: _bar(app, barW),
-                      );
-                      return Stack(
-                        children: [
-                          Column(
-                            children: [
-                              top,
-                              Expanded(
-                                child: _Recede(
-                                  animation: _f,
-                                  shift: 16,
-                                  child: Stack(
-                                    children: [
-                                      Positioned(
-                                        key: const ValueKey('list-column'),
-                                        left: listRest - Dp.hPad,
-                                        width: listInner + 2 * Dp.hPad,
-                                        top: 0,
-                                        bottom: Dp.contentBottom,
-                                        child: Transform.translate(
-                                          offset: Offset(
-                                              g.listLeft(listInner) - listRest, 0),
-                                          child: content,
-                                        ),
+                          ],
+                        );
+                        final hideChrome = _chromeOffstage ||
+                            (app.focus.isOn && _focusAnim.value >= 1 - 1e-6 && !reduce);
+                        if (hideChrome) {
+                          chrome = Offstage(
+                            offstage: true,
+                            child: TickerMode(enabled: false, child: chrome),
+                          );
+                        }
+
+                        final buttons = Positioned(
+                          key: const ValueKey('window-buttons'),
+                          right: 0,
+                          top: 0,
+                          height: Dp.topBar,
+                          child: IgnorePointer(
+                            ignoring: _focusAnim.value > 0,
+                            child: Opacity(
+                              opacity: reduce
+                                  ? (inFocus ? 0.0 : 1.0)
+                                  : 1 -
+                                      FocusGeo.brandInterval.transform(
+                                        _focusAnim.value.clamp(0.0, 1.0),
                                       ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
+                              child: const WindowButtons(height: Dp.topBar),
+                            ),
                           ),
-                          if (shown && g.overlay)
-                            Positioned(
-                              key: const ValueKey('panel-scrim'),
-                              left: 0,
-                              right: 0,
-                              top: Dp.topBar,
-                              bottom: 0,
-                              child: _Recede(
-                                animation: _f,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: app.panel.close,
-                                  child: FadeTransition(
-                                    opacity: _t,
-                                    child: ColoredBox(color: c.panelScrim),
-                                  ),
-                                ),
+                        );
+
+                        final hero = Positioned.fromRect(
+                          key: const ValueKey('focus-art'),
+                          rect: coverRect,
+                          child: Opacity(
+                            opacity: inFocus ? 1 : 0,
+                            child: IgnorePointer(
+                              ignoring: !inFocus,
+                              child: FocusCover(
+                                player: app.player,
+                                side: coverRect.width,
+                                radius: coverRadius,
+                                glowOpacity: glowT,
+                                onTap: app.focus.toggle,
                               ),
                             ),
-                          if (shown)
-                            Positioned(
+                          ),
+                        );
+
+                        final capsule = Positioned(
+                          key: const ValueKey('capsule'),
+                          left: capPos.dx,
+                          top: capPos.dy,
+                          width: barW,
+                          height: Dp.playerH,
+                          child: _bar(app, barW),
+                        );
+
+                        Widget? panelLayer;
+                        if (shown) {
+                          if (inFocus) {
+                            final startX = lay.panel.width + 16;
+                            final dx = reduce ? 0.0 : startX * (1 - _anim.value);
+                            panelLayer = Positioned(
+                              key: const ValueKey('panel'),
+                              left: lay.panel.left,
+                              top: lay.panel.top,
+                              width: lay.panel.width,
+                              height: lay.panel.height,
+                              child: Transform.translate(
+                                offset: Offset(dx, 0),
+                                child: Opacity(
+                                  opacity: _anim.value,
+                                  child: RepaintBoundary(
+                                    child: TrackPanelView(
+                                      narrow: lay.panel.width < 600,
+                                      focusGlass: true,
+                                      windowSize: size,
+                                      panelOrigin: Offset(lay.panel.left + dx, lay.panel.top),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          } else {
+                            panelLayer = Positioned(
                               key: const ValueKey('panel'),
                               left: g.panelOpenLeft,
                               top: g.panelTop,
@@ -766,115 +783,60 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                               height: g.panelBottom - g.panelTop,
                               child: Transform.translate(
                                 offset: Offset(g.panelLeft - g.panelOpenLeft, 0),
-                                child: panel,
+                                child: RepaintBoundary(
+                                  child: TrackPanelView(
+                                    narrow: size.width <= Dp.panelBreakpoint,
+                                  ),
+                                ),
                               ),
-                            ),
-                          drag,
-                          cover,
-                          // Full height, so the capsule stays hittable when Focus
-                          // lifts it with a transform.
-                          Positioned(
-                            key: const ValueKey('capsule'),
-                            left: 0,
-                            right: 0,
-                            top: 0,
-                            bottom: Dp.playerBottom,
-                            child: Align(
-                              alignment: Alignment.bottomCenter,
-                              child: capsule,
-                            ),
-                          ),
-                          const SnackbarHost(key: ValueKey('snackbar')),
-                        ],
-                      );
-                    },
-                  );
-                  return AnimatedBuilder(
-                    animation: Listenable.merge([_chrome, app.focus]),
-                    builder: (context, child) => MouseRegion(
-                      cursor: app.focus.isOn && _chrome.value == 0
-                          ? SystemMouseCursors.none
-                          : MouseCursor.defer,
-                      child: child,
-                    ),
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerHover: _onPointer,
-                      onPointerMove: _onPointer,
-                      onPointerDown: _onPointer,
-                      child: body,
-                    ),
-                  );
-                },
-              );
-            },
+                            );
+                          }
+                        }
+
+                        return Stack(
+                          children: [
+                            if (inFocus)
+                              const Positioned.fill(
+                                key: ValueKey('focus-drag'),
+                                child: DragZone(doubleTap: false),
+                              ),
+                            chrome,
+                            if (shown && ((inFocus && lay.overlay) || (!inFocus && g.overlay)))
+                              Positioned(
+                                key: const ValueKey('panel-scrim'),
+                                left: 0,
+                                right: 0,
+                                top: inFocus ? 0 : Dp.topBar,
+                                bottom: 0,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: app.panel.close,
+                                  child: Opacity(
+                                    opacity: _anim.value,
+                                    child: ColoredBox(
+                                      color: inFocus
+                                          ? FocusGeo.overlayScrim
+                                          : AgColors.of(context).panelScrim,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            hero,
+                            capsule,
+                             ?panelLayer,
+                            buttons,
+                            const SnackbarHost(key: ValueKey('snackbar')),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
-}
-
-// Fades and shifts a layer out as Focus comes in. Only opacity and a
-// translation change per frame; the child is built once.
-class _Recede extends StatelessWidget {
-  const _Recede({required this.animation, required this.child, this.shift = 0});
-
-  final Animation<double> animation;
-  final double shift;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: animation,
-        builder: (context, child) {
-          final f = animation.value;
-          return IgnorePointer(
-            ignoring: f > 0,
-            child: Opacity(
-              opacity: 1 - f,
-              child: Transform.translate(offset: Offset(0, shift * f), child: child),
-            ),
-          );
-        },
-        child: child,
-      );
-}
-
-// The capsule in Focus: lifted under the cover and slid to the middle of the
-// free area, and hidden while the pointer rests. Only its offset and opacity
-// follow the animations; its width is set once per state, never per frame.
-class _FocusCapsule extends StatelessWidget {
-  const _FocusCapsule({
-    required this.focus,
-    required this.chrome,
-    required this.lift,
-    required this.dx,
-    required this.bar,
-  });
-
-  final Animation<double> focus, chrome;
-  final double lift, dx;
-  final Widget bar;
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: focus,
-        builder: (context, child) {
-          final f = focus.value;
-          return Transform.translate(
-            offset: Offset(dx * f, -lift * f),
-            child: AnimatedBuilder(
-              animation: chrome,
-              builder: (context, child) => IgnorePointer(
-                // A hidden bar can neither catch clicks nor keep the cursor visible.
-                ignoring: f > 0 && chrome.value == 0,
-                child: Opacity(opacity: f > 0 ? chrome.value : 1.0, child: child),
-              ),
-              child: child,
-            ),
-          );
-        },
-        child: bar,
-      );
 }

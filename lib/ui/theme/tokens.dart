@@ -306,7 +306,7 @@ abstract final class Dp {
   static const playerMaxW = 720.0;
   static const playerH = 76.0;
   static const playerBottom = 16.0;
-  static const playerCover = 44.0;
+  static const playerCover = 48.0;
   static const seek = 3.5;
   static const seekHover = 5.5;
   static const seekThumb = 10.0;
@@ -329,7 +329,7 @@ abstract final class Dp {
   static const rPanelSide = 20.0;
   static const queueRow = 56.0;
   static const panelAnim = Duration(milliseconds: 280);
-  static const minWindow = Size(960, 600);
+  static const minWindow = Size(1100, 720);
 
   static const contentBottom = playerBottom + playerH;
 

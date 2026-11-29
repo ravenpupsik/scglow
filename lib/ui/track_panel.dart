@@ -7,6 +7,8 @@ import '../app/app_services.dart';
 import '../app/track_details.dart';
 import '../app/ui_state.dart';
 import '../core/models.dart';
+import 'cover_scene.dart';
+import 'focus_view.dart';
 import 'format.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
@@ -67,9 +69,18 @@ class PanelScope extends InheritedWidget {
 }
 
 class TrackPanelView extends StatefulWidget {
-  const TrackPanelView({super.key, required this.narrow});
+  const TrackPanelView({
+    super.key,
+    required this.narrow,
+    this.focusGlass = false,
+    this.windowSize,
+    this.panelOrigin = Offset.zero,
+  });
 
   final bool narrow;
+  final bool focusGlass;
+  final Size? windowSize;
+  final Offset panelOrigin;
 
   @override
   State<TrackPanelView> createState() => _TrackPanelViewState();
@@ -125,13 +136,44 @@ class _TrackPanelViewState extends State<TrackPanelView> {
     final c = AgColors.of(context);
     final narrow = widget.narrow;
     final pad = narrow ? 20.0 : 24.0;
+    final radius = BorderRadius.circular(Dp.rPanelSide);
+    final Widget fill;
+    if (widget.focusGlass) {
+      final scene = CoverSceneScope.maybeOf(context);
+      final art = app.tint.value ? scene?.art.value : null;
+      final d = art?.dominant;
+      final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
+      fill = Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: WashPainter(
+              tint: tint,
+              base: c.washBase,
+              dot: c.washDot,
+              dither: true,
+              origin: widget.panelOrigin,
+              windowSize: widget.windowSize,
+            ),
+          ),
+          const ColoredBox(color: Color(0x0FFFFFFF)),
+        ],
+      );
+    } else {
+      fill = ColoredBox(color: c.cardGlass);
+    }
     final body = Container(
         decoration: BoxDecoration(
-          color: c.cardGlass,
-          borderRadius: BorderRadius.circular(Dp.rPanelSide),
+          color: widget.focusGlass ? null : c.cardGlass,
+          borderRadius: radius,
           border: Border.all(color: c.rim),
         ),
-        child: ListenableBuilder(
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            fill,
+            ListenableBuilder(
           listenable: Listenable.merge([app.player, app.panel]),
           builder: (context, _) {
             if (app.player.current == null) return const SizedBox.shrink();
@@ -174,13 +216,17 @@ class _TrackPanelViewState extends State<TrackPanelView> {
             });
           },
         ),
+          ],
+        ),
       );
     return Focus(
       focusNode: _focus,
       // As an overlay the panel floats over the list, so blur what is behind it.
       // The blur is switched on only once the panel rests: blurring a moving
       // backdrop would redo the blur every frame of the slide.
-      child: narrow
+      child: widget.focusGlass
+          ? body
+          : narrow
           ? ClipRRect(
               borderRadius: BorderRadius.circular(Dp.rPanelSide),
               child: BackdropFilter(
@@ -207,21 +253,25 @@ class _CloseButton extends StatelessWidget {
       semanticLabel: 'Close',
       builder: (context, s) => FocusRing(
         show: s.focused,
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: s.pressed
-                ? Color.alphaBlend(c.pressed, c.glassTile)
-                : s.hovered
-                    ? Color.alphaBlend(c.hover, c.glassTile)
-                    : c.glassTile,
-            border: Border.all(color: c.rim),
-            borderRadius: BorderRadius.circular(Dp.rIconBtn),
-          ),
-          alignment: Alignment.center,
-          child: AgIcon(AgGlyph.close, color: s.hovered ? c.ink : c.ink2, size: 24),
-        ),
+        child: Builder(builder: (context) {
+          final inFocus = (FocusMotion.maybeOf(context)?.focus.value ?? 0) > 0;
+          final side = inFocus ? 24.0 : 28.0;
+          return Container(
+            width: side,
+            height: side,
+            decoration: BoxDecoration(
+              color: s.pressed
+                  ? Color.alphaBlend(c.pressed, c.glassTile)
+                  : s.hovered
+                      ? Color.alphaBlend(c.hover, c.glassTile)
+                      : c.glassTile,
+              border: Border.all(color: c.rim),
+              borderRadius: BorderRadius.circular(inFocus ? side / 2 : Dp.rIconBtn),
+            ),
+            alignment: Alignment.center,
+            child: AgIcon(AgGlyph.close, color: s.hovered ? c.ink : c.ink2, size: inFocus ? 16 : 24),
+          );
+        }),
       ),
     );
   }

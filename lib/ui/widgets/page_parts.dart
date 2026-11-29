@@ -4,6 +4,7 @@ import '../../app/app_services.dart';
 import '../../app/ui_state.dart';
 import '../../core/errors.dart';
 import '../../core/models.dart';
+import '../focus_view.dart';
 import '../theme/tokens.dart';
 import '../track_panel.dart';
 import 'buttons.dart';
@@ -24,7 +25,9 @@ class PageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
-    return SizedBox(
+    return FocusChrome(
+      layer: FocusChromeLayer.actions,
+      child: SizedBox(
       height: contentTop,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(Dp.hPad, 10, Dp.hPad, 6),
@@ -52,6 +55,7 @@ class PageHeader extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

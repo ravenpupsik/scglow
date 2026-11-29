@@ -796,7 +796,7 @@ void main() {
 Future<CoverScene> waitArt(WidgetTester tester) async {
   final scene =
       tester.widget<CoverSceneScope>(find.byType(CoverSceneScope)).scene;
-  for (var i = 0; i < 60; i++) {
+  for (var i = 0; i < 120; i++) {
     final want = scene.player.current?.artworkUrl;
     if (want != null && scene.art.value?.url == want) break;
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));

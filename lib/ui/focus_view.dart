@@ -10,71 +10,66 @@ import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
 
 abstract final class FocusGeo {
-  static const minSide = 480.0, maxSide = 520.0;
-  // Room kept free under the cover in height and around it in width.
-  static const marginV = 240.0, marginH = 160.0;
-  static const radius = 12.0;
-  static const zoom = 0.06;
+  static const coverFrac = 0.48;
+  static const maxSide = 520.0;
+  static const radius = 22.0;
+  static const thumbRadius = 8.0;
+  static const thumb = 48.0;
+  static const thumbX = 16.0;
+  static const thumbY = 8.0;
+  static const gap = 56.0;
+  static const inset = 16.0;
+  static const bottomMin = 24.0;
+  static const halo = 1.6;
+  static const haloAlpha = 0.55;
+  static const shadowBlur = 40.0;
+  static const shadowY = 16.0;
+  static const panelWide = 756.0;
+  static const panelWideAt = 1400.0;
+  static const panelTop = 48.0;
+  static const overlayAt = 576.0;
+  static const capFullAt = 800.0;
+  static const overlayScrim = Color(0x66121317);
 
-  // The soft halo under the sharp cover: a blurred copy this much larger.
-  static const halo = 1.15, haloAlpha = 0.6;
-  // The halo image is feathered inside its square; this is how much of the
-  // image width the opaque body takes.
-  static const haloBody = 0.76;
-
-  static const barMax = 880.0;
-  // Clear space between the cover or bar and an open track panel.
-  static const panelClear = 32.0;
-
-  static const enter = Duration(milliseconds: 380);
+  static const enter = Duration(milliseconds: 540);
   static const exit = Duration(milliseconds: 300);
   static const glow = Duration(milliseconds: 400);
-  static const idle = Duration(seconds: 3);
-  static const hide = Duration(milliseconds: 300);
-  static const show = Duration(milliseconds: 150);
+  static const hero = Duration(milliseconds: 380);
+  static const heroDelay = Duration(milliseconds: 80);
+  static const chrome = Duration(milliseconds: 220);
+  static const chromeStep = Duration(milliseconds: 30);
+  static const panelOpen = Duration(milliseconds: 280);
+  static const panelClose = Duration(milliseconds: 240);
+  static const reduced = Duration(milliseconds: 150);
   static const swap = Duration(milliseconds: 600);
 
-  static double side(Size window) {
-    final base = (math.min(window.width, window.height) * 0.5).clamp(minSide, maxSide);
-    return math.max(0.0, math.min(base, math.min(window.height - marginV, window.width - marginH)));
-  }
+  // Kept so the outgoing main-screen wash can still ease slightly.
+  static const zoom = 0.06;
 
-  // Equal air above the cover and under the bar, with the bar one third of
-  // the way from the cover's bottom edge to the window's bottom edge.
-  static double coverTop(Size window) {
-    final s = side(window);
-    return math.max(0.0, (2 * (window.height - s) - 3 * Dp.playerH) / 5);
-  }
+  static const brandInterval = Interval(0 / 540, 220 / 540, curve: Curves.easeInCubic);
+  static const tabsInterval = Interval(30 / 540, 250 / 540, curve: Curves.easeInCubic);
+  static const actionsInterval = Interval(60 / 540, 280 / 540, curve: Curves.easeInCubic);
+  static const listInterval = Interval(90 / 540, 310 / 540, curve: Curves.easeInCubic);
+  static const heroInterval = Interval(80 / 540, 460 / 540, curve: Curves.easeOutCubic);
+  static const glowInterval = Interval(80 / 540, 480 / 540, curve: Curves.easeOutCubic);
 
-  static Rect cover(Size window) {
-    final s = side(window);
-    return Rect.fromLTWH((window.width - s) / 2, coverTop(window), s, s);
-  }
+  static double panelWidth(double windowWidth) =>
+      windowWidth >= panelWideAt ? panelWide : Dp.panelNarrowW;
 
-  static double barTop(Size window) {
-    final bottom = cover(window).bottom;
-    return bottom + (window.height - bottom) / 3;
-  }
+  static bool overlay(double windowWidth, double panelW) =>
+      windowWidth - panelW - 2 * inset < overlayAt;
 
-  static double barWidth(double windowWidth, double normal) =>
-      math.min(barMax, math.max(normal, windowWidth * 0.46));
+  static double capsuleWidth(double areaWidth) =>
+      areaWidth < capFullAt ? Dp.playerMinW : Dp.playerMaxW;
 
-  // Where the free area ends when the track panel is open (panelLeft is the
-  // panel's resting left edge), blended by the panel's progress t.
-  static double freeWidth(double windowWidth, double panelLeft, double t) {
-    final open = math.max(0.0, panelLeft - panelClear / 2);
-    return windowWidth + (open - windowWidth) * t;
-  }
-
-  // Cover rect at its full size, centred in the free area, and the scale that
-  // keeps it inside that area.
-  static (Rect, double) stage(Size window, double panelLeft, double t) {
-    final base = cover(window);
-    final free = freeWidth(window.width, panelLeft, t);
-    final scale = base.width == 0
-        ? 1.0
-        : math.min(1.0, math.max(0.3, (free - 2 * panelClear) / base.width));
-    return (Rect.fromLTWH(free / 2 - base.width / 2, base.top, base.width, base.height), scale);
+  // Cover side in an area: min(48% H, 520), then fit width and the
+  // cover+56+capsule group (capsule stays 24 dp from the bottom).
+  static double side(Size window, {double? areaWidth}) {
+    final area = areaWidth ?? window.width;
+    var s = math.min(window.height * coverFrac, maxSide);
+    s = math.min(s, math.max(0.0, area - inset));
+    final maxCover = math.max(0.0, window.height - 2 * bottomMin - gap - Dp.playerH);
+    return math.min(s, maxCover);
   }
 
   static String? artUrlOf(Track? t) {
@@ -82,24 +77,186 @@ abstract final class FocusGeo {
     return isDefaultArt(u) ? null : artUrl(u, ArtSize.t500);
   }
 
-  // The size the bar already shows: usually cached, so the cover can switch at once.
   static String? lowUrlOf(Track? t) {
     final u = t?.artworkUrl;
     return isDefaultArt(u) ? null : artUrl(u, ArtSize.t300);
   }
 
-  // Decoded at the source size, so the window size never stretches it.
   static ImageProvider provider(String url) => ArtCache.override?.call(url) ?? CachedArt(url);
+}
+
+class FocusLayout {
+  const FocusLayout({
+    required this.size,
+    required this.panelT,
+    required this.side,
+    required this.cover,
+    required this.capsule,
+    required this.panel,
+    required this.leftWidth,
+    required this.overlay,
+    required this.capWidth,
+  });
+
+  final Size size;
+  final double panelT;
+  final double side;
+  final Rect cover;
+  final Rect capsule;
+  final Rect panel;
+  final double leftWidth;
+  final bool overlay;
+  final double capWidth;
+
+  static FocusLayout of(Size size, {required double panelT}) {
+    final w = size.width, h = size.height;
+    final pw = FocusGeo.panelWidth(w);
+    final overlay = FocusGeo.overlay(w, pw);
+    final panelRect = Rect.fromLTWH(w - FocusGeo.inset - pw, FocusGeo.panelTop, pw, h - FocusGeo.panelTop - FocusGeo.inset);
+    final openLeft = overlay ? w : w - pw - 2 * FocusGeo.inset;
+    final leftW = w + (openLeft - w) * panelT.clamp(0.0, 1.0);
+    final area = leftW;
+    final capW = FocusGeo.capsuleWidth(area);
+    final s = FocusGeo.side(size, areaWidth: area);
+    final groupH = s + FocusGeo.gap + Dp.playerH;
+    var top = (h - groupH) / 2;
+    final maxTop = h - FocusGeo.bottomMin - groupH;
+    top = top.clamp(math.min(FocusGeo.bottomMin, maxTop), math.max(0.0, maxTop));
+    final cx = leftW / 2;
+    final cover = Rect.fromLTWH(cx - s / 2, top, s, s);
+    final capsule = Rect.fromLTWH(cx - capW / 2, top + s + FocusGeo.gap, capW, Dp.playerH);
+    return FocusLayout(
+      size: size,
+      panelT: panelT,
+      side: s,
+      cover: cover,
+      capsule: capsule,
+      panel: panelRect,
+      leftWidth: leftW,
+      overlay: overlay,
+      capWidth: capW,
+    );
+  }
+
+  static Rect restCapsule(Size size, double capW) {
+    return Rect.fromLTWH(
+      (size.width - capW) / 2,
+      size.height - Dp.playerBottom - Dp.playerH,
+      capW,
+      Dp.playerH,
+    );
+  }
+
+  static Rect thumbOn(Rect capsule) =>
+      Rect.fromLTWH(capsule.left + FocusGeo.thumbX, capsule.top + FocusGeo.thumbY, FocusGeo.thumb, FocusGeo.thumb);
+}
+
+enum FocusChromeLayer { brand, tabs, actions, list }
+
+class FocusMotion extends InheritedWidget {
+  const FocusMotion({
+    super.key,
+    required this.focus,
+    required this.panel,
+    required this.reduced,
+    required this.chromeOffstage,
+    required super.child,
+  });
+
+  final Animation<double> focus;
+  final Animation<double> panel;
+  final bool reduced;
+  final bool chromeOffstage;
+
+  static FocusMotion? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<FocusMotion>();
+
+  static FocusMotion of(BuildContext context) {
+    final m = maybeOf(context);
+    assert(m != null, 'FocusMotion not found');
+    return m!;
+  }
+
+  bool get settled => !reduced && focus.value == 1 && !focus.isAnimating;
+
+  Animation<double> chromeOf(FocusChromeLayer layer) {
+    if (reduced) return focus;
+    return CurvedAnimation(
+      parent: focus,
+      curve: switch (layer) {
+        FocusChromeLayer.brand => FocusGeo.brandInterval,
+        FocusChromeLayer.tabs => FocusGeo.tabsInterval,
+        FocusChromeLayer.actions => FocusGeo.actionsInterval,
+        FocusChromeLayer.list => FocusGeo.listInterval,
+      },
+    );
+  }
+
+  Animation<double> get hero {
+    if (reduced) return focus;
+    return CurvedAnimation(parent: focus, curve: FocusGeo.heroInterval);
+  }
+
+  Animation<double> get glowFade {
+    if (reduced) return focus;
+    return CurvedAnimation(parent: focus, curve: FocusGeo.glowInterval);
+  }
+
+  @override
+  bool updateShouldNotify(FocusMotion old) =>
+      old.focus != focus ||
+      old.panel != panel ||
+      old.reduced != reduced ||
+      old.chromeOffstage != chromeOffstage;
+}
+
+class FocusChrome extends StatelessWidget {
+  const FocusChrome({super.key, required this.layer, required this.child});
+
+  final FocusChromeLayer layer;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = FocusMotion.maybeOf(context);
+    if (motion == null) return child;
+    final anim = motion.chromeOf(layer);
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (context, child) {
+        final t = anim.value.clamp(0.0, 1.0);
+        Widget out = Opacity(opacity: 1 - t, child: child);
+        if (!motion.reduced) {
+          out = Transform.translate(offset: Offset(0, -8 * t), child: out);
+          if (layer == FocusChromeLayer.list) {
+            out = Transform.scale(scale: 1 - 0.02 * t, alignment: Alignment.topCenter, child: out);
+          }
+        }
+        return IgnorePointer(ignoring: t > 0, child: ExcludeFocus(excluding: t > 0, child: out));
+      },
+      child: child,
+    );
+  }
 }
 
 // Always follows the player's current track, not the one Focus opened with.
 // The sharp cover switches over 600 ms (an AnimatedSwitcher keyed by track id)
-// with a soft halo of its own colours under it.
+// with a soft glow of its own colours under it.
 class FocusCover extends StatefulWidget {
-  const FocusCover({super.key, required this.player, required this.side});
+  const FocusCover({
+    super.key,
+    required this.player,
+    required this.side,
+    this.radius = FocusGeo.radius,
+    this.glowOpacity = 1,
+    this.onTap,
+  });
 
   final PlayerController player;
   final double side;
+  final double radius;
+  final double glowOpacity;
+  final VoidCallback? onTap;
 
   @override
   State<FocusCover> createState() => _FocusCoverState();
@@ -153,9 +310,6 @@ class _FocusCoverState extends State<FocusCover> {
       if (!building && mounted) setState(() {});
       return;
     }
-    // Wait only for the small version the bar already shows, so the switch
-    // starts at once; the large one fades in over it when it is decoded.
-    // The halo is not waited on: it fades in later if the glow is still building.
     precacheImage(FocusGeo.provider(low), context, onError: (_, _) {}).then((_) {
       if (mounted && _want == key) {
         setState(() {
@@ -171,6 +325,7 @@ class _FocusCoverState extends State<FocusCover> {
   @override
   Widget build(BuildContext context) {
     final s = widget.side;
+    final r = widget.radius;
     final url = _shownUrl;
     final scene = CoverSceneScope.maybeOf(context);
     Widget art = AnimatedSwitcher(
@@ -178,53 +333,57 @@ class _FocusCoverState extends State<FocusCover> {
       switchInCurve: Curves.linear,
       switchOutCurve: const Threshold(0),
       child: url == null
-          ? ArtPlaceholder(
-              key: ValueKey('focus-placeholder|$_shownKey'),
-              size: s,
-              radius: FocusGeo.radius,
-            )
-          : _SharpCover(key: ValueKey(_shownKey), url: url, low: _shownLow, side: s),
+          ? ArtPlaceholder(key: ValueKey('focus-placeholder|$_shownKey'), size: s, radius: r)
+          : _SharpCover(key: ValueKey(_shownKey), url: url, low: _shownLow, side: s, radius: r),
     );
     art = DecoratedBox(
       key: const ValueKey('focus-cover'),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(FocusGeo.radius),
+        borderRadius: BorderRadius.circular(r),
         boxShadow: const [
-          BoxShadow(color: Color(0x26000000), blurRadius: 14, offset: Offset(0, 5)),
+          BoxShadow(
+            color: Color(0x59000000),
+            blurRadius: FocusGeo.shadowBlur,
+            offset: Offset(0, FocusGeo.shadowY),
+          ),
         ],
       ),
       child: SizedBox.square(dimension: s, child: art),
     );
-    Widget out = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        if (scene != null) _Halo(art: scene.art, side: s, url: _shownArt),
-        art,
-      ],
-    );
-    out = RepaintBoundary(child: out);
-    final pulse = scene?.pulse;
-    if (pulse == null) return out;
-    return ValueListenableBuilder<PulseFrame>(
-      valueListenable: pulse,
-      // The sharp cover follows the background beat at a third of its swing.
-      builder: (context, f, child) => Transform.scale(scale: 1 + (f.scale - 1) / 3, child: child),
-      child: out,
+    if (widget.onTap != null) {
+      art = GestureDetector(onTap: widget.onTap, child: art);
+    }
+    return RepaintBoundary(
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          if (scene != null)
+            _Halo(art: scene.art, pulse: scene.pulse, side: s, url: _shownArt, opacity: widget.glowOpacity),
+          art,
+        ],
+      ),
     );
   }
 }
 
 class _SharpCover extends StatelessWidget {
-  const _SharpCover({super.key, required this.url, required this.low, required this.side});
+  const _SharpCover({
+    super.key,
+    required this.url,
+    required this.low,
+    required this.side,
+    required this.radius,
+  });
 
   final String url;
   final String? low;
   final double side;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(FocusGeo.radius),
+      borderRadius: BorderRadius.circular(radius),
       child: SizedBox.square(
         dimension: side,
         child: Stack(
@@ -247,7 +406,7 @@ class _SharpCover extends StatelessWidget {
                 duration: const Duration(milliseconds: 250),
                 child: child,
               ),
-              errorBuilder: (context, _, _) => ArtPlaceholder(size: side, radius: FocusGeo.radius),
+              errorBuilder: (context, _, _) => ArtPlaceholder(size: side, radius: radius),
             ),
           ],
         ),
@@ -256,20 +415,24 @@ class _SharpCover extends StatelessWidget {
   }
 }
 
-// A blurred copy of the cover, 15% larger and 60% opaque, built ahead of
-// time with the track's art. Crossfades with the previous track's halo over
-// 600 ms; if the new glow is not ready, the cover switches anyway and the
-// halo fades in when it arrives.
 class _Halo extends StatelessWidget {
-  const _Halo({required this.art, required this.side, required this.url});
+  const _Halo({
+    required this.art,
+    required this.pulse,
+    required this.side,
+    required this.url,
+    required this.opacity,
+  });
 
   final ValueListenable<CoverArt?> art;
+  final ValueListenable<PulseFrame> pulse;
   final double side;
   final String? url;
+  final double opacity;
 
   @override
   Widget build(BuildContext context) {
-    final d = side * FocusGeo.halo / FocusGeo.haloBody;
+    final d = side * FocusGeo.halo;
     return Positioned(
       key: const ValueKey('focus-halo'),
       left: (side - d) / 2,
@@ -281,22 +444,28 @@ class _Halo extends StatelessWidget {
           valueListenable: art,
           builder: (context, a, _) {
             final glow = a != null && a.url == url ? a.glow : null;
-            return AnimatedSwitcher(
+            Widget image = AnimatedSwitcher(
               duration: FocusGeo.swap,
               switchInCurve: Curves.linear,
               switchOutCurve: const Threshold(0),
               child: glow == null
                   ? const SizedBox.shrink(key: ValueKey('halo-none'))
-                  : RawImage(
-                      key: ValueKey('halo|${a!.url}'),
-                      image: glow,
-                      width: d,
-                      height: d,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.medium,
-                      color: Color.fromRGBO(255, 255, 255, FocusGeo.haloAlpha),
-                      colorBlendMode: BlendMode.modulate,
+                  : Opacity(
+                      opacity: opacity,
+                      child: RawImage(
+                        key: ValueKey('halo|${a!.url}'),
+                        image: glow,
+                        width: d,
+                        height: d,
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.medium,
+                      ),
                     ),
+            );
+            return ValueListenableBuilder<PulseFrame>(
+              valueListenable: pulse,
+              builder: (context, f, child) => Transform.scale(scale: f.scale, child: child),
+              child: image,
             );
           },
         ),

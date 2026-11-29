@@ -8,6 +8,7 @@ import '../app/marks.dart';
 import '../core/models.dart';
 import '../player/play_queue.dart';
 import '../player/player_controller.dart';
+import 'focus_view.dart';
 import 'format.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
@@ -17,7 +18,7 @@ import 'widgets/marquee_text.dart';
 import 'widgets/track_row.dart';
 
 abstract final class PlayerGeo {
-  static const coverX = 12.0;
+  static const coverX = 16.0;
   static const coverY = 8.0;
   static const transportY = 28.0;
   static const textX = coverX + Dp.playerCover + 10;
@@ -90,7 +91,13 @@ class FloatingPlayer extends StatelessWidget {
               child: GestureDetector(
                 key: const ValueKey('capsule-body'),
                 behavior: HitTestBehavior.opaque,
-                onTap: idle ? null : app.panel.toggle,
+                onTap: idle
+                    ? null
+                    : () {
+                        final m = FocusMotion.maybeOf(context);
+                        if (m != null && m.focus.value > 0 && m.focus.value < 1) return;
+                        app.panel.toggle();
+                      },
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -260,7 +267,8 @@ class _CoverToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final c = AgColors.of(context);
-    return Interactive(
+    final focus = FocusMotion.maybeOf(context)?.focus;
+    Widget body(bool fly) => Interactive(
       onTap: app.focus.toggle,
       semanticLabel: on ? 'Exit focus mode' : 'Focus mode',
       builder: (context, s) => FocusRing(
@@ -268,19 +276,27 @@ class _CoverToggle extends StatelessWidget {
         radius: Dp.rCover,
         child: Container(
           key: const ValueKey('capsule-cover'),
-          foregroundDecoration: on
+          foregroundDecoration: on && !fly
               ? BoxDecoration(
                   borderRadius: BorderRadius.circular(Dp.rCover),
                   border: Border.all(color: c.coverRim, width: 1.5),
                 )
               : null,
-          child: ArtImage(
-              url: track.artworkUrl,
-              size: Dp.playerCover,
-              radius: Dp.rCover,
-              artSize: ArtSize.t300),
+          child: Opacity(
+            opacity: fly ? 0 : 1,
+            child: ArtImage(
+                url: track.artworkUrl,
+                size: Dp.playerCover,
+                radius: Dp.rCover,
+                artSize: ArtSize.t300),
+          ),
         ),
       ),
+    );
+    if (focus == null) return body(false);
+    return AnimatedBuilder(
+      animation: focus,
+      builder: (context, _) => body(focus.value > 0),
     );
   }
 }

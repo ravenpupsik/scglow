@@ -25,12 +25,17 @@ final _sharp = find.byKey(const ValueKey('focus-cover'));
 double _opacityAbove(WidgetTester tester, Finder f) =>
     tester.widget<Opacity>(find.ancestor(of: f, matching: find.byType(Opacity)).first).opacity;
 
-double _barOpacity(WidgetTester tester) => _opacityAbove(tester, find.byType(FloatingPlayer));
+double _barOpacity(WidgetTester tester) {
+  final op = find.ancestor(of: find.byType(FloatingPlayer), matching: find.byType(Opacity));
+  if (op.evaluate().isEmpty) return 1;
+  return tester.widget<Opacity>(op.first).opacity;
+}
 
-double _sharpOpacity(WidgetTester tester) => tester
-    .widget<FadeTransition>(find.ancestor(of: _sharp, matching: find.byType(FadeTransition)).first)
-    .opacity
-    .value;
+double _sharpOpacity(WidgetTester tester) {
+  final op = find.ancestor(of: _sharp, matching: find.byType(Opacity));
+  if (op.evaluate().isEmpty) return 0;
+  return tester.widget<Opacity>(op.first).opacity;
+}
 
 Future<pv.Harness> _boot(WidgetTester tester, {Size size = const Size(1920, 1080)}) async {
   final h = await pv.boot(tester, ThemeMode.dark, size: size);
@@ -42,7 +47,8 @@ Future<pv.Harness> _boot(WidgetTester tester, {Size size = const Size(1920, 1080
 Future<void> _enter(WidgetTester tester) async {
   await tester.tap(_cover);
   await tester.pump();
-  await tester.pump(FocusGeo.glow);
+  await tester.pump(FocusGeo.enter);
+  await tester.pump();
   await tester.pump();
 }
 
@@ -108,18 +114,30 @@ void main() {
     await _enter(tester);
     expect(h.services.focus.isOn, isTrue);
     expect(_sharpOpacity(tester), 1);
-    expect(_opacityAbove(tester, find.byType(NavTabs)), 0);
+    expect(find.byType(NavTabs), findsNothing, reason: 'chrome is offstage once Focus has settled');
+    expect(find.byType(NavTabs, skipOffstage: false), findsOneWidget);
+    expect(
+      tester.widget<Offstage>(find.ancestor(of: find.byType(NavTabs, skipOffstage: false), matching: find.byType(Offstage)).first).offstage,
+      isTrue,
+    );
     expect(find.byKey(const ValueKey('focus-close')), findsNothing);
     expect(find.byKey(const ValueKey('focus-x')), findsNothing);
 
+    final openSide = tester.getRect(_sharp).width;
     await tester.tap(_cover);
     await tester.pump();
     expect(h.services.focus.isOn, isFalse);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(_sharpOpacity(tester), inExclusiveRange(0, 1), reason: 'the exit animates');
-    await tester.pump(FocusGeo.glow);
+    expect(
+      tester.getRect(_sharp).width,
+      inExclusiveRange(FocusGeo.thumb, openSide),
+      reason: 'the exit flies the cover back',
+    );
+    await tester.pump(FocusGeo.exit);
     await tester.pump();
     expect(_sharpOpacity(tester), 0);
+    expect(find.byType(NavTabs), findsOneWidget);
+    expect(find.byType(NavTabs), findsOneWidget);
     expect(_opacityAbove(tester, find.byType(NavTabs)), 1);
 
     await _enter(tester);
@@ -143,6 +161,7 @@ void main() {
     expect(h.services.focus.isOn, isFalse);
     expect(_sharpOpacity(tester), 0);
     expect(tester.getRect(find.byType(FloatingPlayer)), rest);
+    expect(find.byType(NavTabs), findsOneWidget);
     expect(_opacityAbove(tester, find.byType(NavTabs)), 1);
   });
 
@@ -165,17 +184,16 @@ void main() {
       await pv.settle(tester);
       expect(h.services.focus.isOn, isTrue);
       expect(h.services.panel.isOpen, isTrue);
-      final panelLeft = PanelGeo(size, 1).panelLeft;
-      final free = FocusGeo.freeWidth(size.width, panelLeft, 1);
-      expect(free, lessThan(size.width));
+      final lay = FocusLayout.of(size, panelT: 1);
+      expect(lay.leftWidth, lessThan(size.width));
       final cover = tester.getRect(_sharp);
       final bar = tester.getRect(find.byType(FloatingPlayer));
-      expect(cover.center.dx, closeTo(free / 2, 0.5));
-      expect(bar.center.dx, closeTo(free / 2, 0.5));
-      expect(cover.right, lessThan(panelLeft), reason: 'clear of the panel');
-      expect(bar.right, lessThan(panelLeft));
+      expect(cover.center.dx, closeTo(lay.cover.center.dx, 0.5));
+      expect(bar.center.dx, closeTo(lay.capsule.center.dx, 0.5));
+      expect(cover.right, lessThan(lay.panel.left), reason: 'clear of the panel');
+      expect(bar.right, lessThan(lay.panel.left));
       final panel = tester.getRect(find.byType(TrackPanelView));
-      expect(panel.left, greaterThanOrEqualTo(cover.right));
+      expect(panel.left, closeTo(lay.panel.left, 0.5));
       expect(find.byType(TrackPanelView), findsOneWidget, reason: 'the panel stays in focus');
 
       // Esc: the panel first, Focus second.
@@ -223,101 +241,66 @@ void main() {
     expect(h.services.focus.isOn, isTrue);
   });
 
-  testWidgets('bar and cursor hide after 3 s still, come back on movement', (tester) async {
-    final h = await _boot(tester);
+  testWidgets('capsule stays visible in Focus; the cursor is not hidden', (tester) async {
+    await _boot(tester);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: const Offset(200, 300));
     await tester.pump();
     await _enter(tester);
-    await mouse.moveTo(const Offset(220, 300));
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(_barOpacity(tester), 1, reason: 'still up before 3 s');
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(_barOpacity(tester), inExclusiveRange(0, 1), reason: 'fading over 300 ms');
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(_barOpacity(tester), 0);
-    expect(
-      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
-      SystemMouseCursors.none,
-    );
-
-    await mouse.moveTo(const Offset(240, 320));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.pump();
     expect(_barOpacity(tester), 1);
+    await tester.pump(const Duration(seconds: 4));
+    expect(_barOpacity(tester), 1, reason: 'v6.1 keeps the capsule up');
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
       isNot(SystemMouseCursors.none),
     );
-
-    // A pointer resting on the bar hides it too, and the cursor goes with it.
-    await mouse.moveTo(tester.getCenter(find.byType(FloatingPlayer)));
-    await tester.pump(const Duration(milliseconds: 3100));
-    await tester.pump(FocusGeo.hide);
-    await tester.pump();
-    expect(_barOpacity(tester), 0, reason: 'resting on the capsule does not keep it up');
-    expect(
-      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
-      SystemMouseCursors.none,
-    );
-    await tester.pump(const Duration(seconds: 5));
-    expect(_barOpacity(tester), 0, reason: 'it stays hidden, no flicker');
-
-    await mouse.moveTo(tester.getCenter(find.byType(FloatingPlayer)) + const Offset(3, 0));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(_barOpacity(tester), 1);
-
-    final seek = tester.getRect(find.byType(SeekLine));
-    await mouse.moveTo(seek.center);
-    await mouse.down(seek.center);
-    await tester.pump();
-    await mouse.moveTo(seek.center + const Offset(40, -300));
-    await tester.pump(const Duration(seconds: 4));
-    expect(_barOpacity(tester), 1, reason: 'a slider drag keeps it up');
-    await mouse.up();
-    await tester.pump(const Duration(milliseconds: 3100));
-    await tester.pump(FocusGeo.hide);
-    await tester.pump();
-    expect(_barOpacity(tester), 0);
-    expect(h.services.focus.isOn, isTrue);
   });
 
-  testWidgets('cover 480–520, at most the window height minus 240; bar a third of the way down', (
-    tester,
-  ) async {
-    expect(FocusGeo.side(const Size(1920, 1080)), 520);
+  test('v6.1 geometry: 1920×1032 empty and with the queue panel', () {
+    const size = Size(1920, 1032);
+    final empty = FocusLayout.of(size, panelT: 0);
+    expect(empty.side, closeTo(495.36, 0.01));
+    expect(empty.capWidth, 720);
+    expect(empty.cover.center.dx, closeTo(960, 0.5));
+    expect(empty.capsule.top - empty.cover.bottom, 56);
+    expect(empty.cover.top, closeTo(size.height - empty.capsule.bottom, 0.5));
+    final queue = FocusLayout.of(size, panelT: 1);
+    expect(queue.panel.width, 756);
+    expect(queue.panel.left, 1148);
+    expect(queue.leftWidth, 1132);
+    expect(queue.overlay, isFalse);
+    expect(queue.cover.center.dx, closeTo(566, 0.5));
+    expect(queue.capsule.center.dx, closeTo(566, 0.5));
+    expect(FocusGeo.panelWidth(1400), 756);
+    expect(FocusGeo.panelWidth(1399), 420);
+    expect(FocusGeo.capsuleWidth(800), 720);
+    expect(FocusGeo.capsuleWidth(799), 560);
+  });
+
+  testWidgets('cover size, 56 dp gap, group centred; capsule 720 or 560', (tester) async {
+    expect(FocusGeo.side(const Size(1920, 1080)), closeTo(518.4, 0.01));
     expect(FocusGeo.side(const Size(2560, 1440)), 520);
-    expect(FocusGeo.side(const Size(1280, 800)), 480);
-    expect(FocusGeo.side(const Size(1000, 600)), 360);
-    expect(FocusGeo.side(const Size(400, 900)), 240);
+    expect(FocusGeo.side(const Size(1280, 800)), 384);
+    expect(FocusGeo.side(const Size(1000, 600)), 288);
+    expect(FocusGeo.side(const Size(400, 900)), 384);
     for (final size in const [Size(1920, 1080), Size(1280, 800), Size(1000, 600)]) {
       await _boot(tester, size: size);
       await _enter(tester);
       final rect = tester.getRect(_sharp);
-      final side = FocusGeo.side(size);
-      expect(rect.width, closeTo(side, 0.5), reason: '$size');
-      expect(side, lessThanOrEqualTo(size.height - 240), reason: '$size');
+      final lay = FocusLayout.of(size, panelT: 0);
+      expect(rect.width, closeTo(lay.side, 0.5), reason: '$size');
       expect(rect.center.dx, closeTo(size.width / 2, 0.5));
       final bar = tester.getRect(find.byType(FloatingPlayer));
-      expect(
-        bar.top - rect.bottom,
-        closeTo((size.height - rect.bottom) / 3, 0.5),
-        reason: 'the bar is a third of the way down, $size',
-      );
+      expect(bar.top - rect.bottom, closeTo(FocusGeo.gap, 0.5), reason: 'fixed 56 dp gap, $size');
       expect(
         rect.top,
         closeTo(size.height - bar.bottom, 0.5),
         reason: 'equal air above the cover and under the bar, $size',
       );
-      expect(bar.bottom, lessThanOrEqualTo(size.height), reason: 'the bar always fits');
-      expect(bar.width, closeTo(FocusGeo.barWidth(size.width, PlayerGeo.width(size.width)), 0.01));
-      expect(bar.width, greaterThanOrEqualTo(PlayerGeo.width(size.width)));
+      expect(bar.bottom, lessThanOrEqualTo(size.height - 24 + 0.5), reason: 'the bar always fits');
+      expect(bar.width, closeTo(lay.capWidth, 0.01));
     }
-    expect(FocusGeo.barWidth(1920, 720), 880, reason: 'wider than the 720 dp bar outside Focus');
   });
 
   testWidgets('Space and arrows work in focus, not inside the search field', (tester) async {
@@ -377,11 +360,13 @@ void main() {
     expect(h.services.focus.isOn, isTrue);
   });
 
-  testWidgets('focus: a static dark base, no orbs or wash, only the cover halo', (tester) async {
+  testWidgets('focus: tinted wash + dither, no orbs, cover glow on nightWash', (tester) async {
     final h = await _boot(tester);
     await _enter(tester);
     await _waitInSync(tester, h);
-    expect(_washes(), findsNothing, reason: 'the main wash is not built');
+    expect(_washes(), findsWidgets, reason: 'the Focus wash stays up');
+    final painters = _washes().evaluate().map((e) => (e.widget as CustomPaint).painter as WashPainter);
+    expect(painters.any((p) => p.dither), isTrue, reason: 'the Focus wash is dithered, no dot grid');
     expect(find.byKey(const ValueKey('focus-backdrop')), findsNothing);
     expect(find.byKey(const ValueKey('backdrop-beat')), findsNothing);
     expect(find.byKey(const ValueKey('backdrop-spot-0')), findsNothing);
@@ -398,16 +383,15 @@ void main() {
       findsOneWidget,
     );
 
-    // A track change must not rebuild or recolour the base.
     await tester.tap(byLabel('Next'));
     await pv.settle(tester);
     await _waitInSync(tester, h);
     expect(tester.widget<ColoredBox>(base).color, AgColors.nightWash);
-    expect(_washes(), findsNothing);
+    expect(_washes(), findsWidgets);
     expect(find.byKey(const ValueKey('focus-backdrop')), findsNothing);
   });
 
-  testWidgets('halo: a blurred copy 15% larger at 60%, under the sharp cover', (tester) async {
+  testWidgets('glow: 1.6× the cover, baked α 0.55, under the sharp cover', (tester) async {
     final h = await _boot(tester);
     await _enter(tester);
     await _waitInSync(tester, h);
@@ -418,17 +402,14 @@ void main() {
     );
     expect(halo, findsOneWidget);
     final raw = tester.widget<RawImage>(halo);
-    expect(raw.color?.a, closeTo(FocusGeo.haloAlpha, 0.01));
-    expect(raw.colorBlendMode, BlendMode.modulate);
+    expect(raw.color, isNull, reason: 'alpha is in the pixels, not a modulate tint');
     expect(
       raw.image,
       same(_scene(tester).art.value!.glow),
       reason: 'built once with the track art',
     );
-    final body = tester.getSize(halo).width * FocusGeo.haloBody;
-    expect(body / side, closeTo(FocusGeo.halo, 0.01));
+    expect(tester.getSize(halo).width / side, closeTo(FocusGeo.halo, 0.01));
     expect(tester.getRect(halo).center, tester.getRect(_sharp).center);
-    // Painted first, so the cover stays sharp on top of it.
     final stack = find.ancestor(of: _sharp, matching: find.byType(Stack)).first;
     final kids = tester.widget<Stack>(stack).children;
     expect(kids.first.runtimeType.toString(), '_Halo');
@@ -510,5 +491,30 @@ void main() {
     await pv.settle(tester);
     await _waitInSync(tester, h);
     _expectInSync(tester, h, 'from the queue');
+  });
+
+  testWidgets('window caption buttons are alpha 0 and not hit-testable in Focus', (tester) async {
+    final h = await _boot(tester);
+    final buttons = find.byType(WindowButtons);
+    expect(buttons, findsOneWidget);
+    double opacity() => tester
+        .widget<Opacity>(find.ancestor(of: buttons, matching: find.byType(Opacity)).first)
+        .opacity;
+    bool ignoring() => tester
+        .widget<IgnorePointer>(find.ancestor(of: buttons, matching: find.byType(IgnorePointer)).first)
+        .ignoring;
+    expect(opacity(), 1);
+    expect(ignoring(), isFalse);
+
+    await _enter(tester);
+    expect(h.services.focus.isOn, isTrue);
+    expect(opacity(), 0);
+    expect(ignoring(), isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await pv.settle(tester);
+    expect(h.services.focus.isOn, isFalse);
+    expect(opacity(), 1);
+    expect(ignoring(), isFalse);
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/app_services.dart';
 import '../app/ui_state.dart';
 import 'shell.dart' show confirmLogout, showUpdateDialog;
+import 'focus_view.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
 import 'widgets/glass.dart';
@@ -11,9 +12,10 @@ import 'widgets/icons.dart';
 import 'widgets/interactive.dart';
 
 class DragZone extends StatelessWidget {
-  const DragZone({super.key, this.child});
+  const DragZone({super.key, this.child, this.doubleTap = true});
 
   final Widget? child;
+  final bool doubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +23,7 @@ class DragZone extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onPanStart: (_) => app.window.startDrag(),
-      onDoubleTap: app.window.toggleMaximize,
+      onDoubleTap: doubleTap ? app.window.toggleMaximize : null,
       child: child ?? const SizedBox.expand(),
     );
   }
@@ -47,29 +49,26 @@ class TopBar extends StatelessWidget {
                 left: 20,
                 top: 0,
                 bottom: 0,
-                child: IgnorePointer(child: Center(child: Wordmark())),
+                child: FocusChrome(
+                  layer: FocusChromeLayer.brand,
+                  child: IgnorePointer(child: Center(child: Wordmark())),
+                ),
               ),
               Positioned(
                 left: (w - Dp.tabsW) / 2,
                 top: (Dp.topBar - Dp.tabsH) / 2,
-                child: const NavTabs(),
+                child: const FocusChrome(layer: FocusChromeLayer.tabs, child: NavTabs()),
               ),
               const Positioned(
                 right: avR + Dp.avatar + 10,
                 top: (Dp.topBar - Dp.searchH) / 2,
                 width: Dp.searchW,
-                child: SearchField(),
+                child: FocusChrome(layer: FocusChromeLayer.brand, child: SearchField()),
               ),
               const Positioned(
                 right: avR,
                 top: (Dp.topBar - Dp.avatar) / 2,
-                child: AvatarButton(),
-              ),
-              const Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                child: WindowButtons(height: Dp.topBar),
+                child: FocusChrome(layer: FocusChromeLayer.brand, child: AvatarButton()),
               ),
             ],
           );
@@ -444,7 +443,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
         horizontal: AvatarMenu._pad,
       ),
       child: ListenableBuilder(
-        listenable: Listenable.merge([app.theme, app.tint, app.pulse, app.updates]),
+        listenable: Listenable.merge([app.theme, app.tint, app.pulse, app.reduceMotion, app.updates]),
         builder: (context, _) {
           final mode = app.theme.value;
           Widget themeRow(ThemeMode m, String label) => row(
@@ -495,6 +494,18 @@ class _AvatarMenuState extends State<AvatarMenu> {
               line(),
               toggle('Tint from cover', app.tint),
               toggle('Pulse to beat', app.pulse),
+              row(
+                36,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Less motion', style: AgType.ui(13, c.ink, weight: 500)),
+                    ),
+                    GlassSwitch(value: app.reduceMotion.value),
+                  ],
+                ),
+                () => app.reduceMotion.set(!app.reduceMotion.value),
+              ),
               SizedBox(
                 height: AvatarMenu._hintH,
                 child: Padding(

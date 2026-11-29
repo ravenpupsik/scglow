@@ -211,7 +211,7 @@ void main() {
     await pv.settle(tester);
     expect(h.services.focus.isOn, isTrue);
     expect(h.services.panel.isOpen, isFalse);
-    expect(rim()?.border, isNotNull);
+    expect(rim(), isNull, reason: 'the thumbnail is hidden; the hero is the cover');
     await tester.tap(cover);
     await pv.settle(tester);
     expect(h.services.focus.isOn, isFalse);

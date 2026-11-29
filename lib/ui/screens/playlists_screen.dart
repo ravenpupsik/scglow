@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_services.dart';
 import '../../app/ui_state.dart';
 import '../../core/models.dart';
+import '../focus_view.dart';
 import '../theme/tokens.dart';
 import '../widgets/art_image.dart';
 import '../widgets/buttons.dart';
@@ -66,7 +67,7 @@ class PlaylistsScreen extends StatelessWidget {
                 onTap: () => refreshWithFeedback(app),
               ),
             ),
-            Expanded(child: body),
+            Expanded(child: FocusChrome(layer: FocusChromeLayer.list, child: body)),
           ],
         );
       },
@@ -198,13 +199,16 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               ),
             ),
             Expanded(
-              child: tracks == null
+              child: FocusChrome(
+                layer: FocusChromeLayer.list,
+                child: tracks == null
                   ? const SkeletonCard()
                   : tracks.isEmpty
                       ? const EmptyMessage(
                           title: 'Empty playlist',
                           body: 'There are no tracks in this playlist.')
                       : TrackListView(tracks: tracks),
+              ),
             ),
           ],
         );

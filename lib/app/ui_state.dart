@@ -222,3 +222,29 @@ class PulseController extends BoolPref {
 
   static const key = 'pulse_to_beat';
 }
+
+// Default follows MediaQuery.disableAnimations; a user toggle wins.
+class ReduceMotion extends ChangeNotifier {
+  ReduceMotion(this._prefs) : _override = _prefs?.getBool(key);
+
+  static const key = 'reduce_motion';
+
+  final SharedPreferences? _prefs;
+  bool? _override;
+  bool system = false;
+
+  bool get value => _override ?? system;
+
+  void set(bool on) {
+    if (_override == on) return;
+    _override = on;
+    _prefs?.setBool(key, on);
+    notifyListeners();
+  }
+
+  void applySystem(bool on) {
+    if (system == on) return;
+    system = on;
+    if (_override == null) notifyListeners();
+  }
+}

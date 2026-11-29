@@ -29,7 +29,7 @@ class WindowService with WindowListener {
     final options = WindowOptions(
       backgroundColor: background,
       size: Size(1280, 800),
-      minimumSize: Size(960, 600),
+      minimumSize: Size(1100, 720),
       center: true,
       title: 'scglow',
       titleBarStyle: TitleBarStyle.hidden,
