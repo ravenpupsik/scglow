@@ -140,6 +140,26 @@ class PlayQueue {
     return wasCurrent;
   }
 
+  bool replace(Track track) {
+    var changed = false;
+    for (var i = 0; i < _items.length; i++) {
+      if (_items[i].id == track.id && !_items[i].sameShownMeta(track)) {
+        _items[i] = track;
+        changed = true;
+      }
+    }
+    final saved = _unshuffled;
+    if (saved != null) {
+      for (var i = 0; i < saved.length; i++) {
+        if (saved[i].id == track.id && !saved[i].sameShownMeta(track)) {
+          saved[i] = track;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
   void _removeFromUpNext(int id) {
     for (var i = _items.length - 1; i > _index; i--) {
       if (_items[i].id == id) _items.removeAt(i);

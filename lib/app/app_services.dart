@@ -98,6 +98,23 @@ class AppServices {
   }
 
   void wire() {
+    details.onResolved = (track) {
+      final stored = library.remember(track);
+      player.adopt(stored);
+    };
+    void warmOpen() {
+      if (focus.isOn || panel.isOpen) {
+        final t = player.current;
+        if (t != null) unawaited(details.ensureFull(t));
+      }
+      final route = nav.route;
+      if (route is TrackRoute) unawaited(details.ensureFull(route.track));
+    }
+
+    focus.addListener(warmOpen);
+    panel.addListener(warmOpen);
+    player.addListener(warmOpen);
+    nav.addListener(warmOpen);
     var lastState = session.state;
     int? lastUser;
     session.addListener(() {

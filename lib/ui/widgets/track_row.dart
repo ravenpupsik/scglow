@@ -1,12 +1,70 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
 import '../../core/models.dart';
+import '../../platform/open_url.dart';
 import '../format.dart';
 import '../theme/tokens.dart';
 import 'art_image.dart';
 import 'icons.dart';
 import 'interactive.dart';
+
+class ArtistName extends StatelessWidget {
+  const ArtistName({super.key, required this.track, required this.style});
+
+  final Track track;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = track.uploaderUrl;
+    if (url == null || url.isEmpty) {
+      return Text(track.artistName,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    }
+    return _ArtistLink(name: track.artistName, url: url, style: style);
+  }
+}
+
+class _ArtistLink extends StatefulWidget {
+  const _ArtistLink({
+    required this.name,
+    required this.url,
+    required this.style,
+  });
+
+  final String name;
+  final String url;
+  final TextStyle style;
+
+  @override
+  State<_ArtistLink> createState() => _ArtistLinkState();
+}
+
+class _ArtistLinkState extends State<_ArtistLink> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = widget.style.copyWith(
+      decoration: _hover ? TextDecoration.underline : TextDecoration.none,
+      decorationColor: widget.style.color,
+    );
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(openExternalUrl(widget.url)),
+        child: Text(widget.name,
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+      ),
+    );
+  }
+}
 
 abstract final class RowGeo {
   static const hoverInset = 6.0;
@@ -130,10 +188,7 @@ class TrackRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AgType.ui(13, ink, weight: 550)),
               const SizedBox(height: 2),
-              Text(track.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AgType.ui(12, artist)),
+              ArtistName(track: track, style: AgType.ui(12, artist)),
             ],
           ),
         ),

@@ -28,6 +28,7 @@ enum AgGlyph {
   grip,
   show,
   refresh,
+  repost,
   more,
   logout,
   sun,
@@ -186,6 +187,11 @@ class AgIconPainter extends CustomPainter {
             false,
             stroke(1.3));
         poly([p(.74, .18), p(.86, .34), p(.62, .34)]);
+      case AgGlyph.repost:
+        line(.18, .36, .68, .36, 1.3);
+        poly([p(.60, .26), p(.78, .36), p(.60, .46)]);
+        line(.32, .64, .82, .64, 1.3);
+        poly([p(.40, .54), p(.22, .64), p(.40, .74)]);
       case AgGlyph.more:
         for (final dx in const [.28, .50, .72]) {
           canvas.drawCircle(p(dx, .50), s * .06, fill);

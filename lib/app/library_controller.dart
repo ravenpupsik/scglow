@@ -92,6 +92,30 @@ class LibraryController extends ChangeNotifier {
 
   Track? trackById(int id) => _tracks[id];
 
+  void _putTrack(Track incoming) {
+    final old = _tracks[incoming.id];
+    if (old == null) {
+      _tracks[incoming.id] = incoming;
+      return;
+    }
+    if (incoming.isStub && !old.isStub) return;
+    _tracks[incoming.id] = incoming.preservingCountsFrom(old);
+  }
+
+  Track remember(Track full) {
+    _putTrack(full);
+    final stored = _tracks[full.id] ?? full;
+    if (_likes.any((l) => l.track.id == stored.id && !identical(l.track, stored))) {
+      _likes = [
+        for (final l in _likes)
+          if (l.track.id == stored.id) LikedTrack(stored, l.likedAt) else l,
+      ];
+      _invalidate();
+    }
+    notifyListeners();
+    return stored;
+  }
+
   Playlist? playlistById(int id) =>
       _playlists.where((p) => p.id == id).firstOrNull;
 
@@ -251,7 +275,7 @@ class LibraryController extends ChangeNotifier {
       final page = await _api.playlist(id);
       if (gen != _generation) return;
       for (final t in page.tracks) {
-        if (!t.isStub || !_tracks.containsKey(t.id)) _tracks[t.id] = t;
+        if (!t.isStub || !_tracks.containsKey(t.id)) _putTrack(t);
       }
       _playlists = [
         for (final p in _playlists)
@@ -297,8 +321,9 @@ class LibraryController extends ChangeNotifier {
     if (liked) {
       likedIds.add(track.id);
       if (!_likes.any((l) => l.track.id == track.id)) {
-        _likes = [LikedTrack(track, DateTime.now()), ..._likes];
-        _tracks[track.id] = track;
+        _putTrack(track);
+        final stored = _tracks[track.id] ?? track;
+        _likes = [LikedTrack(stored, DateTime.now()), ..._likes];
       }
     } else {
       likedIds.remove(track.id);
@@ -318,24 +343,30 @@ class LibraryController extends ChangeNotifier {
     final existing = likedIds;
     final newcomers = [for (final l in fresh) if (!existing.contains(l.track.id)) l];
     if (newcomers.isEmpty) return;
-    _likes = [...newcomers, ..._likes];
-    likedIds.addAll(newcomers.map((l) => l.track.id));
     for (final l in newcomers) {
-      _tracks[l.track.id] = l.track;
+      _putTrack(l.track);
     }
+    _likes = [
+      for (final l in newcomers) LikedTrack(_tracks[l.track.id] ?? l.track, l.likedAt),
+      ..._likes,
+    ];
+    likedIds.addAll(newcomers.map((l) => l.track.id));
     _invalidate();
     notifyListeners();
   }
 
   void _setLikes(List<LikedTrack> items) {
     final seen = <int>{};
-    _likes = [for (final l in items) if (seen.add(l.track.id)) l];
+    final unique = [for (final l in items) if (seen.add(l.track.id)) l];
+    for (final l in unique) {
+      _putTrack(l.track);
+    }
+    _likes = [
+      for (final l in unique) LikedTrack(_tracks[l.track.id] ?? l.track, l.likedAt),
+    ];
     likedIds
       ..clear()
       ..addAll(seen);
-    for (final l in _likes) {
-      _tracks[l.track.id] = l.track;
-    }
     _invalidate();
   }
 
@@ -360,7 +391,7 @@ class LibraryController extends ChangeNotifier {
           .whereType<Map>()
           .map((e) => Track.fromJson(e.cast<String, dynamic>()));
       for (final t in tracks) {
-        _tracks[t.id] = t;
+        _putTrack(t);
       }
       _setLikes(likes);
       final liked = (data['liked'] as List?)?.whereType<int>();

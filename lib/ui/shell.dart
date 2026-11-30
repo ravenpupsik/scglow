@@ -744,7 +744,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           left: capPos.dx,
                           top: capPos.dy,
                           width: barW,
-                          height: Dp.playerH,
+                          height: app.focus.isOn ? FocusGeo.focusBarH : Dp.playerH,
                           child: _bar(app, barW),
                         );
 

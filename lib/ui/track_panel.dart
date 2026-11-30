@@ -15,6 +15,7 @@ import 'widgets/art_image.dart';
 import 'widgets/icons.dart';
 import 'widgets/interactive.dart';
 import 'widgets/page_parts.dart';
+import 'widgets/track_row.dart';
 
 class PanelGeo {
   const PanelGeo(this.size, this.t, {this.maxColumn = Dp.column});
@@ -339,9 +340,8 @@ class _TitleBlock extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AgType.ui(narrow ? 20 : 22, c.ink, weight: 600)),
                 ),
-                Text(track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ArtistName(
+                    track: track,
                     style: AgType.ui(narrow ? 13 : 14, c.artist)),
               ],
             ),
@@ -643,10 +643,7 @@ class PanelTrackRow extends StatelessWidget {
                         style: AgType.ui(13, unavailable ? c.disabled : c.ink,
                             weight: 550)),
                     const SizedBox(height: 3),
-                    Text(track.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AgType.ui(12, c.artist)),
+                    ArtistName(track: track, style: AgType.ui(12, c.artist)),
                   ],
                 ),
               ),

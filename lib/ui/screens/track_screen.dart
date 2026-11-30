@@ -181,10 +181,8 @@ class _TrackScreenState extends State<TrackScreen> {
             left: hx,
             right: Dp.hPad,
             top: Dp.pagePad + 38,
-            child: Text(
-              track.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: ArtistName(
+              track: track,
               style: AgType.ui(14, c.ink2),
             ),
           ),
@@ -627,8 +625,8 @@ class RelatedRow extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     blocked
-                        ? '${track.artist}   ·   Unavailable'
-                        : '${track.artist}   ·   ${formatMs(track.durationMs)}',
+                        ? '${track.artistName}   ·   Unavailable'
+                        : '${track.artistName}   ·   ${formatMs(track.durationMs)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AgType.ui(11, blocked ? c.disabled : c.ink2),

@@ -60,19 +60,16 @@ class FloatingPlayer extends StatelessWidget {
     final player = app.player;
     final w = width;
     return RepaintBoundary(
-      child: SizedBox(
-        width: w,
-        height: Dp.playerH,
-        child: DecoratedBox(
-        // The same glass as the track lists; the rim must not inset the content.
-        decoration: c.card(fill: c.cardGlass, radius: Dp.rPlayer),
-        child: ListenableBuilder(
-          listenable: Listenable.merge(
-              [player, app.library, app.details, app.panel, app.focus]),
-          builder: (context, _) {
-            final track = player.current;
-            final idle = track == null;
-            final mid = w / 2;
+      child: ListenableBuilder(
+        listenable: Listenable.merge(
+            [player, app.library, app.details, app.panel, app.focus]),
+        builder: (context, _) {
+          final track = player.current;
+          final idle = track == null;
+          final focus = app.focus.isOn;
+          final barH = focus ? FocusGeo.focusBarH : Dp.playerH;
+          final seekY = barH - 14;
+          final mid = w / 2;
             const ty = PlayerGeo.transportY;
             Widget at(int i, double size, Widget child) => Positioned(
                 left: mid + PlayerGeo.offsets[i] - size / 2,
@@ -86,7 +83,13 @@ class FloatingPlayer extends StatelessWidget {
             const g = PlayerGeo.guard;
             final transportL = mid + PlayerGeo.offsets.first - _btn / 2 - g;
             final transportR = mid + PlayerGeo.offsets.last + _btn / 2 + g;
-            return MouseRegion(
+            return SizedBox(
+              width: w,
+              height: barH,
+              child: DecoratedBox(
+                // The same glass as the track lists; the rim must not inset the content.
+                decoration: c.card(fill: c.cardGlass, radius: Dp.rPlayer),
+                child: MouseRegion(
               cursor: idle ? MouseCursor.defer : SystemMouseCursors.click,
               child: GestureDetector(
                 key: const ValueKey('capsule-body'),
@@ -119,7 +122,7 @@ class FloatingPlayer extends StatelessWidget {
                       Positioned(
                         left: seekX - g,
                         right: seekX - g,
-                        top: PlayerGeo.seekY - SeekLine.zone / 2 - 2,
+                        top: seekY - SeekLine.zone / 2 - 2,
                         height: SeekLine.zone + 4,
                         child: const _Guard(),
                       ),
@@ -217,7 +220,7 @@ class FloatingPlayer extends StatelessWidget {
                     Positioned(
                       left: PlayerGeo.timeX,
                       width: timeW + 2,
-                      top: PlayerGeo.seekY - 8,
+                      top: seekY - 8,
                       height: 16,
                       child: _TimeText(
                           player: player, idle: idle, position: true),
@@ -225,31 +228,39 @@ class FloatingPlayer extends StatelessWidget {
                     Positioned(
                       left: seekX,
                       right: seekX,
-                      top: PlayerGeo.seekY - SeekLine.zone / 2,
+                      top: seekY - SeekLine.zone / 2,
                       height: SeekLine.zone,
                       child: SeekLine(
                         player: player,
                         enabled: !idle,
                         marksMs: marks,
                         fallbackMs: track?.durationMs ?? 0,
-                        tipLift: PlayerGeo.seekY - SeekLine.zone / 2,
+                        tipLift: seekY - SeekLine.zone / 2,
                       ),
                     ),
                     Positioned(
                       right: PlayerGeo.timeX,
                       width: timeW + 2,
-                      top: PlayerGeo.seekY - 8,
+                      top: seekY - 8,
                       height: 16,
                       child: _TimeText(
                           player: player, idle: idle, position: false),
                     ),
+                    if (focus && track != null)
+                      Positioned(
+                        left: PlayerGeo.textX,
+                        right: 16,
+                        top: FocusGeo.focusStatsTop,
+                        height: FocusGeo.focusStatsH,
+                        child: _FocusCounts(track: track),
+                      ),
                   ],
                 ),
               ),
-            );
-          },
-        ),
-        ),
+            ),
+          ),
+        );
+        },
       ),
     );
   }
@@ -450,13 +461,51 @@ class _NowPlaying extends StatelessWidget {
         ),
         SizedBox(
           height: 18,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: MarqueeText(track.artist,
-                enabled: marquee, style: AgType.ui(12, c.artist)),
-          ),
+          width: double.infinity,
+          child: ArtistName(track: track, style: AgType.ui(12, c.artist)),
         ),
       ],
+    );
+  }
+}
+
+class _FocusCounts extends StatelessWidget {
+  const _FocusCounts({required this.track});
+
+  final Track track;
+
+  static const _gap = 12.0;
+  static const _color = Color.fromRGBO(255, 255, 255, 0.55);
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AgType.ui(13, _color);
+    Widget block(AgGlyph glyph, int? count) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AgIcon(glyph, color: _color, size: 14),
+            const SizedBox(width: 4),
+            Text(formatCount(count),
+                maxLines: 1, softWrap: false, style: style),
+          ],
+        );
+    Widget dot() => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _gap),
+          child: Text('·', style: style),
+        );
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          block(AgGlyph.play, track.plays),
+          dot(),
+          block(AgGlyph.heart, track.likes),
+          dot(),
+          block(AgGlyph.repost, track.reposts),
+        ],
+      ),
     );
   }
 }

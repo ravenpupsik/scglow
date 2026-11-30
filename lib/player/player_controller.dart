@@ -102,6 +102,17 @@ class PlayerController extends ChangeNotifier {
   DateTime? _lastErrorAt;
 
   Track? get current => queue.current;
+
+  // Swap in a fuller track object without restarting playback.
+  void adopt(Track track) {
+    if (!queue.replace(track)) return;
+    final cur = current;
+    final controls = _controls;
+    if (cur != null && cur.id == track.id && controls != null) {
+      unawaited(controls.setTrack(cur));
+    }
+    notifyListeners();
+  }
   bool get playing => _playing;
   bool get loading => _loading;
   bool get isPreview => _isPreview;

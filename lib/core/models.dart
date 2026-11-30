@@ -66,6 +66,14 @@ class Transcoding {
       };
 }
 
+int? _jsonCount(Map<String, dynamic> json, String key) {
+  if (!json.containsKey(key)) return null;
+  final v = json[key];
+  if (v is int) return v;
+  if (v is num) return v.round();
+  return null;
+}
+
 enum Unavailable {
   goPlusOnly('Go+ only'),
   removed('Removed');
@@ -80,6 +88,11 @@ class Track {
     required this.title,
     required this.artist,
     required this.durationMs,
+    String? artistName,
+    this.uploaderUrl,
+    this.plays,
+    this.likes,
+    this.reposts,
     this.artworkUrl,
     this.permalinkUrl,
     this.trackAuthorization,
@@ -89,11 +102,23 @@ class Track {
     this.streamable = true,
     this.isStub = false,
     this.waveformUrl,
-  });
+  }) : artistName = artistName ?? artist;
 
   final int id;
   final String title;
   final String artist;
+
+  // Same source as [artist]: publisher_metadata.artist, else user.username.
+  final String artistName;
+
+  // user.permalink_url. Null when the profile link was not in the payload.
+  final String? uploaderUrl;
+
+  // Null means hidden or absent. Zero is a real count.
+  final int? plays;
+  final int? likes;
+  final int? reposts;
+
   final int durationMs;
   final String? artworkUrl;
   final String? permalinkUrl;
@@ -106,6 +131,45 @@ class Track {
   final String? waveformUrl;
 
   final bool isStub;
+
+  bool get countsMissing => plays == null && likes == null && reposts == null;
+
+  bool sameShownMeta(Track other) =>
+      id == other.id &&
+      title == other.title &&
+      artist == other.artist &&
+      artistName == other.artistName &&
+      uploaderUrl == other.uploaderUrl &&
+      plays == other.plays &&
+      likes == other.likes &&
+      reposts == other.reposts;
+
+  // A list payload often omits counts. Keep ones we already fetched.
+  Track preservingCountsFrom(Track older) {
+    final keep = countsMissing && !older.countsMissing;
+    final url = uploaderUrl ?? older.uploaderUrl;
+    if (!keep && url == uploaderUrl) return this;
+    return Track(
+      id: id,
+      title: title,
+      artist: artist,
+      artistName: artistName,
+      durationMs: durationMs,
+      artworkUrl: artworkUrl,
+      permalinkUrl: permalinkUrl,
+      trackAuthorization: trackAuthorization,
+      policy: policy,
+      monetizationModel: monetizationModel,
+      transcodings: transcodings,
+      streamable: streamable,
+      isStub: isStub,
+      waveformUrl: waveformUrl,
+      uploaderUrl: url,
+      plays: keep ? older.plays : plays,
+      likes: keep ? older.likes : likes,
+      reposts: keep ? older.reposts : reposts,
+    );
+  }
 
   bool get isBlocked => policy == 'BLOCK' || !streamable;
 
@@ -141,12 +205,19 @@ class Track {
     final publisherArtist =
         publisher is Map ? publisher['artist'] as String? : null;
     final isStub = !json.containsKey('title');
+    final name = (publisherArtist?.isNotEmpty ?? false)
+        ? publisherArtist!
+        : (user['username'] as String?) ?? '';
+    final profile = user['permalink_url'];
     return Track(
       id: json['id'] as int,
       title: (json['title'] as String?) ?? '',
-      artist: (publisherArtist?.isNotEmpty ?? false)
-          ? publisherArtist!
-          : (user['username'] as String?) ?? '',
+      artist: name,
+      artistName: name,
+      uploaderUrl: profile is String && profile.isNotEmpty ? profile : null,
+      plays: _jsonCount(json, 'playback_count'),
+      likes: _jsonCount(json, 'likes_count'),
+      reposts: _jsonCount(json, 'reposts_count'),
       durationMs:
           (json['full_duration'] as int?) ?? (json['duration'] as int?) ?? 0,
       artworkUrl:
@@ -168,10 +239,14 @@ class Track {
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
-        'publisher_metadata': {'artist': artist},
+        'publisher_metadata': {'artist': artistName},
+        if (uploaderUrl != null) 'user': {'permalink_url': uploaderUrl},
         'full_duration': durationMs,
         if (artworkUrl != null) 'artwork_url': artworkUrl,
         if (permalinkUrl != null) 'permalink_url': permalinkUrl,
+        if (plays != null) 'playback_count': plays,
+        if (likes != null) 'likes_count': likes,
+        if (reposts != null) 'reposts_count': reposts,
         if (policy != null) 'policy': policy,
         if (monetizationModel != null) 'monetization_model': monetizationModel,
         'streamable': streamable,

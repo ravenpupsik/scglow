@@ -31,6 +31,13 @@ abstract final class FocusGeo {
   static const capFullAt = 800.0;
   static const overlayScrim = Color(0x66121317);
 
+  // Extra band under the transport so Focus can show the count row
+  // without covering the seek bar. The resting capsule stays Dp.playerH.
+  static const focusStats = 20.0;
+  static const focusBarH = Dp.playerH + focusStats;
+  static const focusStatsTop = 50.0;
+  static const focusStatsH = 18.0;
+
   static const enter = Duration(milliseconds: 540);
   static const exit = Duration(milliseconds: 300);
   static const glow = Duration(milliseconds: 400);
@@ -68,7 +75,7 @@ abstract final class FocusGeo {
     final area = areaWidth ?? window.width;
     var s = math.min(window.height * coverFrac, maxSide);
     s = math.min(s, math.max(0.0, area - inset));
-    final maxCover = math.max(0.0, window.height - 2 * bottomMin - gap - Dp.playerH);
+    final maxCover = math.max(0.0, window.height - 2 * bottomMin - gap - focusBarH);
     return math.min(s, maxCover);
   }
 
@@ -118,13 +125,14 @@ class FocusLayout {
     final area = leftW;
     final capW = FocusGeo.capsuleWidth(area);
     final s = FocusGeo.side(size, areaWidth: area);
-    final groupH = s + FocusGeo.gap + Dp.playerH;
+    final groupH = s + FocusGeo.gap + FocusGeo.focusBarH;
     var top = (h - groupH) / 2;
     final maxTop = h - FocusGeo.bottomMin - groupH;
     top = top.clamp(math.min(FocusGeo.bottomMin, maxTop), math.max(0.0, maxTop));
     final cx = leftW / 2;
     final cover = Rect.fromLTWH(cx - s / 2, top, s, s);
-    final capsule = Rect.fromLTWH(cx - capW / 2, top + s + FocusGeo.gap, capW, Dp.playerH);
+    final capsule = Rect.fromLTWH(
+        cx - capW / 2, top + s + FocusGeo.gap, capW, FocusGeo.focusBarH);
     return FocusLayout(
       size: size,
       panelT: panelT,
