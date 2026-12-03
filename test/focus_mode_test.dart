@@ -275,7 +275,8 @@ void main() {
     expect(FocusGeo.panelWidth(1400), 756);
     expect(FocusGeo.panelWidth(1399), 420);
     expect(FocusGeo.capsuleWidth(800), 720);
-    expect(FocusGeo.capsuleWidth(799), 560);
+    expect(FocusGeo.capsuleWidth(700), 668);
+    expect(FocusGeo.capsuleWidth(560), 560);
   });
 
   testWidgets('cover size, 56 dp gap, group centred; capsule 720 or 560', (tester) async {

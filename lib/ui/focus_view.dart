@@ -27,8 +27,8 @@ abstract final class FocusGeo {
   static const panelWide = 756.0;
   static const panelWideAt = 1400.0;
   static const panelTop = 48.0;
-  static const overlayAt = 576.0;
-  static const capFullAt = 800.0;
+  // The panel overlays the group when the left area is narrower than this.
+  static const overlayAt = Dp.playerMinW + 2 * inset;
   static const overlayScrim = Color(0x66121317);
 
   // Extra band under the transport so Focus can show the count row
@@ -67,7 +67,7 @@ abstract final class FocusGeo {
       windowWidth - panelW - 2 * inset < overlayAt;
 
   static double capsuleWidth(double areaWidth) =>
-      areaWidth < capFullAt ? Dp.playerMinW : Dp.playerMaxW;
+      math.max(Dp.playerMinW, math.min(Dp.playerMaxW, areaWidth - 2 * inset));
 
   // Cover side in an area: min(48% H, 520), then fit width and the
   // cover+56+capsule group (capsule stays 24 dp from the bottom).
