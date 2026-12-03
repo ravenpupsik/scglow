@@ -328,7 +328,7 @@ class _TrackScreenState extends State<TrackScreen> {
       unavailable: un,
       showLine: i < related.length - 1,
       onTap: () {
-        if (un == null) app.player.playTracks(related, start: i);
+        if (un == null) playRow(app, related, i);
       },
       onContextMenu: (at) => showTrackMenu(context, at, t),
     );

@@ -298,7 +298,7 @@ class _TrackListViewState extends State<TrackListView> {
                     showLine: i < n - 1 || skeletons > 0,
                     edge: i == 0 || (i == n - 1 && skeletons == 0),
                     onTap: () {
-                      if (un == null) app.player.playTracks(tracks, start: i);
+                      if (un == null) playRow(app, tracks, i);
                     },
                     onLike: () => app.library.toggleLike(t),
                     onContextMenu: (at) => showTrackMenu(context, at, t),

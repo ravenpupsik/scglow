@@ -309,8 +309,18 @@ class AppScope extends InheritedWidget {
   bool updateShouldNotify(AppScope oldWidget) => services != oldWidget.services;
 }
 
-// Double-clicking a track row: the first click already started it, so open
-// Focus once it is the current track.
+// A tap on a list row plays it at once; the row that is already the current
+// track is resumed, never restarted.
+void playRow(AppServices app, List<Track> tracks, int index) {
+  if (app.player.current?.id == tracks[index].id) {
+    app.player.play();
+    return;
+  }
+  app.player.playTracks(tracks, start: index);
+}
+
+// Double-clicking a track row: the first click already made it current, so
+// open Focus for it without restarting it or waiting for the blur.
 void openFocusFor(BuildContext context, Track track) {
   final app = AppScope.maybeOf(context);
   if (app == null || app.player.current?.id != track.id) return;
