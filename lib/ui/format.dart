@@ -36,3 +36,15 @@ String formatCount(int? n) {
 
 String _count(int whole, int tenth, String unit) =>
     tenth == 0 ? '$whole $unit' : '$whole,$tenth $unit';
+
+// Null is hidden or missing. From 1000 one decimal, English compact: 12.3K, 1.2M.
+String formatCompact(int? n) {
+  if (n == null) return '—';
+  if (n < 1000) return '$n';
+  if (n < 999950) {
+    final t = (n * 10 + 500) ~/ 1000;
+    return '${t ~/ 10}.${t % 10}K';
+  }
+  final t = (n * 10 + 500000) ~/ 1000000;
+  return '${t ~/ 10}.${t % 10}M';
+}

@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../player/player_controller.dart';
 import 'cover_scene.dart';
 import 'theme/tokens.dart';
+import 'track_panel.dart';
 import 'widgets/art_image.dart';
 
 abstract final class FocusGeo {
@@ -39,12 +40,10 @@ abstract final class FocusGeo {
   static const sideDim = Color(0x33000000);
   static const sideGap = 32.0;
 
-  // Extra band under the transport so Focus can show the count row
-  // without covering the seek bar. The resting capsule stays Dp.playerH.
+  // The bar is drawn Dp.playerH high. The group layout keeps reserving this
+  // taller band so the cover and the capsule stay where they were.
   static const focusStats = 20.0;
   static const focusBarH = Dp.playerH + focusStats;
-  static const focusStatsTop = 50.0;
-  static const focusStatsH = 18.0;
 
   static const enter = Duration(milliseconds: 540);
   static const exit = Duration(milliseconds: 300);
@@ -122,10 +121,12 @@ class FocusLayout {
 
   static FocusLayout of(Size size, {required double panelT}) {
     final w = size.width, h = size.height;
-    final pw = FocusGeo.panelWidth(w);
-    final overlay = FocusGeo.overlay(w, pw);
-    final panelRect = Rect.fromLTWH(w - FocusGeo.inset - pw, FocusGeo.panelTop, pw, h - FocusGeo.panelTop - FocusGeo.inset);
-    final openLeft = overlay ? w : w - pw - 2 * FocusGeo.inset;
+    final g = PanelGeo(size, 1);
+    final restArea = g.panelOpenLeft - FocusGeo.inset;
+    final overlay = restArea < FocusGeo.overlayAt;
+    final panelRect =
+        Rect.fromLTWH(g.panelOpenLeft, g.panelTop, g.panelWidth, g.panelBottom - g.panelTop);
+    final openLeft = overlay ? w : restArea;
     final leftW = w + (openLeft - w) * panelT.clamp(0.0, 1.0);
     final area = leftW;
     final capW = FocusGeo.capsuleWidth(area);

@@ -66,8 +66,7 @@ class FloatingPlayer extends StatelessWidget {
         builder: (context, _) {
           final track = player.current;
           final idle = track == null;
-          final focus = app.focus.isOn;
-          final barH = focus ? FocusGeo.focusBarH : Dp.playerH;
+          final barH = Dp.playerH;
           final seekY = barH - 14;
           final mid = w / 2;
             const ty = PlayerGeo.transportY;
@@ -246,14 +245,6 @@ class FloatingPlayer extends StatelessWidget {
                       child: _TimeText(
                           player: player, idle: idle, position: false),
                     ),
-                    if (focus && track != null)
-                      Positioned(
-                        left: PlayerGeo.textX,
-                        right: 16,
-                        top: FocusGeo.focusStatsTop,
-                        height: FocusGeo.focusStatsH,
-                        child: _FocusCounts(track: track),
-                      ),
                   ],
                 ),
               ),
@@ -458,49 +449,6 @@ class _NowPlaying extends StatelessWidget {
           child: ArtistName(track: track, style: AgType.ui(12, c.artist)),
         ),
       ],
-    );
-  }
-}
-
-class _FocusCounts extends StatelessWidget {
-  const _FocusCounts({required this.track});
-
-  final Track track;
-
-  static const _gap = 12.0;
-  static const _night = Color.fromRGBO(255, 255, 255, 0.55);
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AgColors.of(context);
-    final color = c.isNight ? _night : c.artist;
-    final style = AgType.ui(13, color);
-    Widget block(AgGlyph glyph, int? count) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AgIcon(glyph, color: color, size: 14),
-            const SizedBox(width: 4),
-            Text(formatCount(count),
-                maxLines: 1, softWrap: false, style: style),
-          ],
-        );
-    Widget dot() => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: _gap),
-          child: Text('·', style: style),
-        );
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          block(AgGlyph.play, track.plays),
-          dot(),
-          block(AgGlyph.heart, track.likes),
-          dot(),
-          block(AgGlyph.repost, track.reposts),
-        ],
-      ),
     );
   }
 }

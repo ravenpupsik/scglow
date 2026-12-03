@@ -7,8 +7,6 @@ import '../app/app_services.dart';
 import '../app/track_details.dart';
 import '../app/ui_state.dart';
 import '../core/models.dart';
-import 'cover_scene.dart';
-import 'focus_view.dart';
 import 'format.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
@@ -73,15 +71,13 @@ class TrackPanelView extends StatefulWidget {
   const TrackPanelView({
     super.key,
     required this.narrow,
-    this.focusGlass = false,
-    this.windowSize,
-    this.panelOrigin = Offset.zero,
+    this.inFocus = false,
   });
 
   final bool narrow;
-  final bool focusGlass;
-  final Size? windowSize;
-  final Offset panelOrigin;
+
+  // Focus never runs a live backdrop blur under the panel.
+  final bool inFocus;
 
   @override
   State<TrackPanelView> createState() => _TrackPanelViewState();
@@ -138,32 +134,9 @@ class _TrackPanelViewState extends State<TrackPanelView> {
     final narrow = widget.narrow;
     final pad = narrow ? 20.0 : 24.0;
     final radius = BorderRadius.circular(Dp.rPanelSide);
-    final Widget fill;
-    if (widget.focusGlass) {
-      final scene = CoverSceneScope.maybeOf(context);
-      final art = app.tint.value ? scene?.art.value : null;
-      final d = art?.dominant;
-      final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
-      fill = Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(
-            painter: WashPainter(
-              tint: tint,
-              base: c.washBase,
-              origin: widget.panelOrigin,
-              windowSize: widget.windowSize,
-            ),
-          ),
-          const ColoredBox(color: Color(0x0FFFFFFF)),
-        ],
-      );
-    } else {
-      fill = ColoredBox(color: c.cardGlass);
-    }
     final body = Container(
         decoration: BoxDecoration(
-          color: widget.focusGlass ? null : c.cardGlass,
+          color: c.cardGlass,
           borderRadius: radius,
           border: Border.all(color: c.rim),
         ),
@@ -171,7 +144,6 @@ class _TrackPanelViewState extends State<TrackPanelView> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            fill,
             ListenableBuilder(
           listenable: Listenable.merge([app.player, app.panel]),
           builder: (context, _) {
@@ -223,7 +195,7 @@ class _TrackPanelViewState extends State<TrackPanelView> {
       // As an overlay the panel floats over the list, so blur what is behind it.
       // The blur is switched on only once the panel rests: blurring a moving
       // backdrop would redo the blur every frame of the slide.
-      child: widget.focusGlass
+      child: widget.inFocus
           ? body
           : narrow
           ? ClipRRect(
@@ -252,12 +224,9 @@ class _CloseButton extends StatelessWidget {
       semanticLabel: 'Close',
       builder: (context, s) => FocusRing(
         show: s.focused,
-        child: Builder(builder: (context) {
-          final inFocus = (FocusMotion.maybeOf(context)?.focus.value ?? 0) > 0;
-          final side = inFocus ? 24.0 : 28.0;
-          return Container(
-            width: side,
-            height: side,
+        child: Container(
+            width: 28,
+            height: 28,
             decoration: BoxDecoration(
               color: s.pressed
                   ? Color.alphaBlend(c.pressed, c.glassTile)
@@ -265,12 +234,11 @@ class _CloseButton extends StatelessWidget {
                       ? Color.alphaBlend(c.hover, c.glassTile)
                       : c.glassTile,
               border: Border.all(color: c.rim),
-              borderRadius: BorderRadius.circular(inFocus ? side / 2 : Dp.rIconBtn),
+              borderRadius: BorderRadius.circular(Dp.rIconBtn),
             ),
             alignment: Alignment.center,
-            child: AgIcon(AgGlyph.close, color: s.hovered ? c.ink : c.ink2, size: inFocus ? 16 : 24),
-          );
-        }),
+            child: AgIcon(AgGlyph.close, color: s.hovered ? c.ink : c.ink2, size: 24),
+          ),
       ),
     );
   }
@@ -322,37 +290,91 @@ class _TitleBlock extends StatelessWidget {
     final app = AppScope.of(context);
     final c = AgColors.of(context);
     final liked = app.library.isLiked(track);
-    return SizedBox(
-      height: 52,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 26,
-                  child: Text(track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AgType.ui(narrow ? 20 : 22, c.ink, weight: 600)),
+    final artistH = (narrow ? 13 : 14) * 1.2;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 26 + artistH,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      height: 26,
+                      child: Text(track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AgType.ui(narrow ? 20 : 22, c.ink, weight: 600)),
+                    ),
+                    ArtistName(
+                        track: track,
+                        style: AgType.ui(narrow ? 13 : 14, c.artist)),
+                  ],
                 ),
-                ArtistName(
-                    track: track,
-                    style: AgType.ui(narrow ? 13 : 14, c.artist)),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: LikedPill(
+                  liked: liked,
+                  onTap: () => app.library.toggleLike(track),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: LikedPill(
-              liked: liked,
-              onTap: () => app.library.toggleLike(track),
-            ),
-          ),
-        ],
+        ),
+        const SizedBox(height: 8),
+        _Counts(track: track),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+}
+
+// Likes, reposts, comments under the artist. The Track model carries no
+// comment count, so that item stays a dash.
+class _Counts extends StatelessWidget {
+  const _Counts({required this.track});
+
+  final Track track;
+
+  static const _icon = 14.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AgColors.of(context);
+    final style = AgType.tnum(12, c.artist, weight: 400);
+    Widget icon(AgGlyph glyph) => AgIcon(glyph, color: c.artist, size: _icon);
+    Widget dot() => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text('·', style: style),
+        );
+    Widget number(int? n) => Text(formatCompact(n),
+        maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: style);
+    Widget item(AgGlyph glyph, int? n, {bool last = false}) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            icon(glyph),
+            const SizedBox(width: 4),
+            last ? Flexible(child: number(n)) : number(n),
+          ],
+        );
+    return SizedBox(
+      height: 18,
+      child: ClipRect(
+        child: Row(
+          children: [
+            item(AgGlyph.heartOutline, track.likes),
+            dot(),
+            item(AgGlyph.repost, track.reposts),
+            dot(),
+            Flexible(child: item(AgGlyph.comment, null, last: true)),
+          ],
+        ),
       ),
     );
   }

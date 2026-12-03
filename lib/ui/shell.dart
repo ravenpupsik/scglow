@@ -776,7 +776,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           left: capPos.dx,
                           top: capPos.dy,
                           width: barW,
-                          height: app.focus.isOn ? FocusGeo.focusBarH : Dp.playerH,
+                          height: Dp.playerH,
                           child: reduce && inFocus && v < 1
                               ? Opacity(opacity: v, child: _bar(app, barW))
                               : _bar(app, barW),
@@ -799,47 +799,22 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
                         Widget? panelLayer;
                         if (shown) {
-                          if (inFocus) {
-                            final startX = lay.panel.width + 16;
-                            final dx = reduce ? 0.0 : startX * (1 - _anim.value);
-                            panelLayer = Positioned(
-                              key: const ValueKey('panel'),
-                              left: lay.panel.left,
-                              top: lay.panel.top,
-                              width: lay.panel.width,
-                              height: lay.panel.height,
-                              child: Transform.translate(
-                                offset: Offset(dx, 0),
-                                child: Opacity(
-                                  opacity: _anim.value,
-                                  child: RepaintBoundary(
-                                    child: TrackPanelView(
-                                      narrow: lay.panel.width < 600,
-                                      focusGlass: true,
-                                      windowSize: size,
-                                      panelOrigin: Offset(lay.panel.left + dx, lay.panel.top),
-                                    ),
-                                  ),
+                          panelLayer = Positioned(
+                            key: const ValueKey('panel'),
+                            left: g.panelOpenLeft,
+                            top: g.panelTop,
+                            width: g.panelWidth,
+                            height: g.panelBottom - g.panelTop,
+                            child: Transform.translate(
+                              offset: Offset(g.panelLeft - g.panelOpenLeft, 0),
+                              child: RepaintBoundary(
+                                child: TrackPanelView(
+                                  narrow: size.width <= Dp.panelBreakpoint,
+                                  inFocus: inFocus,
                                 ),
                               ),
-                            );
-                          } else {
-                            panelLayer = Positioned(
-                              key: const ValueKey('panel'),
-                              left: g.panelOpenLeft,
-                              top: g.panelTop,
-                              width: g.panelWidth,
-                              height: g.panelBottom - g.panelTop,
-                              child: Transform.translate(
-                                offset: Offset(g.panelLeft - g.panelOpenLeft, 0),
-                                child: RepaintBoundary(
-                                  child: TrackPanelView(
-                                    narrow: size.width <= Dp.panelBreakpoint,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }
+                            ),
+                          );
                         }
 
                         return Stack(

@@ -29,6 +29,7 @@ enum AgGlyph {
   show,
   refresh,
   repost,
+  comment,
   more,
   logout,
   sun,
@@ -188,6 +189,22 @@ class AgIconPainter extends CustomPainter {
             false,
             stroke(1.3));
         poly([p(.74, .18), p(.86, .34), p(.62, .34)]);
+      case AgGlyph.comment:
+        canvas.drawPath(
+            Path()
+              ..moveTo(s * .28, s * .20)
+              ..lineTo(s * .72, s * .20)
+              ..quadraticBezierTo(s * .86, s * .20, s * .86, s * .34)
+              ..lineTo(s * .86, s * .52)
+              ..quadraticBezierTo(s * .86, s * .66, s * .72, s * .66)
+              ..lineTo(s * .48, s * .66)
+              ..lineTo(s * .30, s * .82)
+              ..lineTo(s * .30, s * .66)
+              ..quadraticBezierTo(s * .14, s * .66, s * .14, s * .52)
+              ..lineTo(s * .14, s * .34)
+              ..quadraticBezierTo(s * .14, s * .20, s * .28, s * .20)
+              ..close(),
+            stroke(1.3)..strokeJoin = StrokeJoin.round);
       case AgGlyph.more:
         for (final dx in const [.28, .50, .72]) {
           canvas.drawCircle(p(dx, .50), s * .06, fill);
