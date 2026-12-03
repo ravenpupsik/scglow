@@ -21,13 +21,12 @@ class WindowFrame extends StatelessWidget {
     super.key,
     required this.child,
     this.scene,
-    this.focus,
     this.glow,
   });
 
   final Widget child;
   final CoverScene? scene;
-  final Animation<double>? focus, glow;
+  final Animation<double>? glow;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +48,7 @@ class WindowFrame extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           RepaintBoundary(
-            child: CoverBackground(scene: scene, focus: focus, glow: glow),
+            child: CoverBackground(scene: scene, glow: glow),
           ),
           child,
         ],
@@ -624,7 +623,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final content = RepaintBoundary(child: ClipRect(child: widget.child));
     return WindowFrame(
       scene: _scene,
-      focus: _focusAnim,
       glow: glowAnim,
       child: CoverSceneHost(
         scene: _scene!,
@@ -793,8 +791,15 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           }
                         }
 
+                        final restBlur = Positioned.fromRect(
+                          key: const ValueKey('rest-blur'),
+                          rect: CoverBackground.coverRect(size),
+                          child: IgnorePointer(child: CoverBlur(scene: _scene!)),
+                        );
+
                         return Stack(
                           children: [
+                            if (!inFocus) restBlur,
                             if (inFocus)
                               const Positioned.fill(
                                 key: ValueKey('focus-drag'),

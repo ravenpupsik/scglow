@@ -151,8 +151,6 @@ class _TrackPanelViewState extends State<TrackPanelView> {
             painter: WashPainter(
               tint: tint,
               base: c.washBase,
-              dot: c.washDot,
-              dither: true,
               origin: widget.panelOrigin,
               windowSize: widget.windowSize,
             ),

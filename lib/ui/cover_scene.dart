@@ -352,10 +352,12 @@ class CoverArt {
         var fade = 1.0 - ((r - rFull) / (1.0 - rFull)).clamp(0.0, 1.0);
         fade = fade * fade * (3 - 2 * fade);
         final o = (y * out + x) * 4;
-        dst[o] = lerp(0).round().clamp(0, 255);
-        dst[o + 1] = lerp(1).round().clamp(0, 255);
-        dst[o + 2] = lerp(2).round().clamp(0, 255);
-        dst[o + 3] = (fade * FocusGeo.haloAlpha * 255).round().clamp(0, 255);
+        // decodeImageFromPixels takes premultiplied RGBA.
+        final a = fade * FocusGeo.haloAlpha;
+        dst[o] = (lerp(0) * a).round().clamp(0, 255);
+        dst[o + 1] = (lerp(1) * a).round().clamp(0, 255);
+        dst[o + 2] = (lerp(2) * a).round().clamp(0, 255);
+        dst[o + 3] = (a * 255).round().clamp(0, 255);
       }
     }
     return dst;
@@ -441,7 +443,12 @@ class CoverArt {
     }
     _blurChannel(mask, out, out * feather);
     for (var i = 0; i < out * out; i++) {
-      dst[i * 4 + 3] = (255 * mask[i].clamp(0.0, 1.0)).round();
+      final m = mask[i].clamp(0.0, 1.0);
+      final o = i * 4;
+      dst[o] = (dst[o] * m).round();
+      dst[o + 1] = (dst[o + 1] * m).round();
+      dst[o + 2] = (dst[o + 2] * m).round();
+      dst[o + 3] = (255 * m).round();
     }
     return dst;
   }
@@ -1071,18 +1078,16 @@ Widget _crossfade(Widget child) => AnimatedSwitcher(
 );
 
 class CoverBackground extends StatelessWidget {
-  const CoverBackground({super.key, this.scene, this.focus, this.glow});
+  const CoverBackground({super.key, this.scene, this.glow});
 
   final CoverScene? scene;
 
-  // Focus mode progress, 0..1.
-  final Animation<double>? focus;
-
-  // Glow / Focus-wash fade (Interval of the 540 ms controller, or 150 ms
-  // when motion is reduced). The Focus wash stays up while this is 1 and
-  // cross-fades on a track change.
+  // Glow interval of the Focus controller (or the 150 ms crossfade when
+  // motion is reduced). Without a tinted cover it fades the plain wash in
+  // over the smoke background.
   final Animation<double>? glow;
 
+  // The resting main-screen blur share of the content height.
   static const coverShare = 0.70;
 
   static const nightGain = 0.58, lightGain = 0.68;
@@ -1099,103 +1104,76 @@ class CoverBackground extends StatelessWidget {
     return Rect.fromCenter(center: Offset(size.width / 2, top + h / 2), width: side, height: side);
   }
 
-  static final _zoom = Tween<double>(begin: 1, end: 1 + FocusGeo.zoom);
-
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final s = scene;
     if (s == null) return SmokeBackground(active: app.window.active);
     final c = AgColors.of(context);
-    final f = focus ?? kAlwaysDismissedAnimation;
     final g = glow ?? kAlwaysDismissedAnimation;
     return ListenableBuilder(
-      listenable: Listenable.merge([app.tint, app.focus, g, s.art]),
+      listenable: Listenable.merge([app.tint, g, s.art]),
       builder: (context, _) {
-        Widget wash() {
-          // The fading wash on the way into Focus is a snapshot; do not tint
-          // it from a new track while g > 0.
-          final art = app.tint.value ? s.art.value : null;
-          final d = art?.dominant;
-          if (art == null) {
-            return _crossfade(
-              SmokeBackground(key: const ValueKey('smoke'), active: app.window.active),
-            );
-          }
-          final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
-          return _crossfade(
-            Stack(
-              key: const ValueKey('cover'),
-              fit: StackFit.expand,
-              children: [
-                // Two ready layers cross-fade on a new tint; the wash itself
-                // is painted once per colour, never per frame.
-                _crossfade(
-                  RepaintBoundary(
-                    key: ValueKey('wash|${tint.toARGB32()}|${c.washBase.toARGB32()}'),
-                    child: CustomPaint(
-                      painter: WashPainter(tint: tint, base: c.washBase, dot: c.washDot),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-                LayoutBuilder(
-                  builder: (context, box) => Stack(
-                    children: [
-                      Positioned.fromRect(
-                        rect: coverRect(box.biggest),
-                        child: ScaleTransition(
-                          scale: f.drive(_zoom),
-                          child: RepaintBoundary(
-                            child: ColorFiltered(
-                              colorFilter: ColorFilter.matrix(tone(c.isNight)),
-                              child: _crossfade(
-                                _Spot(key: ValueKey(art.url), art: art, pulse: s.pulse),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+        final art = app.tint.value ? s.art.value : null;
+        final d = art?.dominant;
+        final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
+        // Painted once per colour; a new track cross-fades two ready frames.
+        Widget wash() => _crossfade(
+          RepaintBoundary(
+            key: ValueKey('wash|${tint.toARGB32()}|${c.washBase.toARGB32()}'),
+            child: CustomPaint(
+              painter: WashPainter(tint: tint, base: c.washBase),
+              child: const SizedBox.expand(),
             ),
-          );
-        }
-
-        Widget focusWash() {
-          final art = app.tint.value ? s.art.value : null;
-          final d = art?.dominant;
-          final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
-          return _crossfade(
-            RepaintBoundary(
-              key: ValueKey('focus-wash|${tint.toARGB32()}|${c.washBase.toARGB32()}'),
-              child: CustomPaint(
-                painter: WashPainter(
-                  tint: tint,
-                  base: c.washBase,
-                  dot: c.washDot,
-                  dither: true,
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          );
-        }
-
+          ),
+        );
+        final main = art == null
+            ? SmokeBackground(key: const ValueKey('smoke'), active: app.window.active)
+            : KeyedSubtree(key: const ValueKey('cover'), child: wash());
         return Stack(
           fit: StackFit.expand,
           children: [
             const ColoredBox(key: ValueKey('focus-base'), color: AgColors.nightWash),
-            if (g.value > 0)
-              FadeTransition(opacity: g, child: TickerMode(enabled: g.value > 0, child: focusWash())),
-            if (g.value < 1)
+            if (art == null && g.value > 0)
+              FadeTransition(key: const ValueKey('focus-wash'), opacity: g, child: wash()),
+            if (art != null || g.value < 1)
               FadeTransition(
-                opacity: ReverseAnimation(g),
-                child: TickerMode(enabled: g.value == 0, child: wash()),
+                key: const ValueKey('main-wash'),
+                opacity: art == null ? ReverseAnimation(g) : kAlwaysCompleteAnimation,
+                child: TickerMode(enabled: art != null || g.value == 0, child: _crossfade(main)),
               ),
           ],
+        );
+      },
+    );
+  }
+}
+
+// The resting main-screen blur: the cached, darkened spot of the current
+// art. It lies under the chrome and is the layer that turns into the sharp
+// Focus cover. No track, no layer.
+class CoverBlur extends StatelessWidget {
+  const CoverBlur({super.key, required this.scene});
+
+  final CoverScene scene;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final c = AgColors.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([app.tint, scene.art]),
+      builder: (context, _) {
+        final art = app.tint.value ? scene.art.value : null;
+        return RepaintBoundary(
+          child: ColorFiltered(
+            colorFilter: ColorFilter.matrix(CoverBackground.tone(c.isNight)),
+            child: _crossfade(
+              art == null
+                  ? const SizedBox.expand(key: ValueKey('no-spot'))
+                  : _Spot(key: ValueKey(art.url), art: art, pulse: scene.pulse),
+            ),
+          ),
         );
       },
     );
@@ -1206,14 +1184,11 @@ class WashPainter extends CustomPainter {
   WashPainter({
     required this.tint,
     required this.base,
-    required this.dot,
-    this.dither = false,
     this.origin = Offset.zero,
     this.windowSize,
   });
 
-  final Color tint, base, dot;
-  final bool dither;
+  final Color tint, base;
   final Offset origin;
   final Size? windowSize;
 
@@ -1250,24 +1225,20 @@ class WashPainter extends CustomPainter {
           m.storage,
         ),
     );
-    if (dither) {
-      DitherTile.ensure();
-      final img = DitherTile.image;
-      if (img != null) {
-        canvas.drawRect(
-          washRect,
-          Paint()
-            ..shader = ui.ImageShader(
-              img,
-              TileMode.repeated,
-              TileMode.repeated,
-              Matrix4.identity().storage,
-            )
-            ..blendMode = BlendMode.hardLight,
-        );
-      }
-    } else {
-      DotGridPainter(dot, dot: 1.3).paint(canvas, space);
+    DitherTile.ensure();
+    final img = DitherTile.image;
+    if (img != null) {
+      canvas.drawRect(
+        washRect,
+        Paint()
+          ..shader = ui.ImageShader(
+            img,
+            TileMode.repeated,
+            TileMode.repeated,
+            Matrix4.identity().storage,
+          )
+          ..blendMode = BlendMode.hardLight,
+      );
     }
     canvas.restore();
   }
@@ -1276,8 +1247,6 @@ class WashPainter extends CustomPainter {
   bool shouldRepaint(WashPainter old) =>
       old.tint != tint ||
       old.base != base ||
-      old.dot != dot ||
-      old.dither != dither ||
       old.origin != origin ||
       old.windowSize != windowSize;
 }

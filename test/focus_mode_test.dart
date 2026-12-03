@@ -365,8 +365,6 @@ void main() {
     await _enter(tester);
     await _waitInSync(tester, h);
     expect(_washes(), findsWidgets, reason: 'the Focus wash stays up');
-    final painters = _washes().evaluate().map((e) => (e.widget as CustomPaint).painter as WashPainter);
-    expect(painters.any((p) => p.dither), isTrue, reason: 'the Focus wash is dithered, no dot grid');
     expect(find.byKey(const ValueKey('focus-backdrop')), findsNothing);
     expect(find.byKey(const ValueKey('backdrop-beat')), findsNothing);
     expect(find.byKey(const ValueKey('backdrop-spot-0')), findsNothing);

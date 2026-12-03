@@ -281,7 +281,7 @@ class _UpNextListState extends State<UpNextList> {
               height: h,
               child: CustomPaint(
                 painter: _SplitCardPainter(
-                  fill: c.cardGlass,
+                  fill: c.listGlass,
                   rim: c.rim,
                   splitAt: splitAt == null ? null : splitAt + _pad,
                   split: _split,

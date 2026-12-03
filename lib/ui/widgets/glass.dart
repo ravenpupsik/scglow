@@ -209,7 +209,7 @@ class GroupCard extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: Container(
             height: h,
-            decoration: c.card(fill: c.cardGlass, radius: radius),
+            decoration: c.card(fill: c.listGlass, radius: radius),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(radius - 1),
               child: _CardOverflow(

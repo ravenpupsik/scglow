@@ -101,6 +101,10 @@ class AgColors extends ThemeExtension<AgColors> {
   Color get cardGlass =>
       isNight ? const Color.fromARGB(140, 18, 18, 22) : const Color.fromARGB(128, 255, 255, 255);
 
+  // Track lists let the resting cover blur show through.
+  Color get listGlass =>
+      isNight ? const Color.fromARGB(77, 18, 18, 22) : const Color.fromARGB(128, 255, 255, 255);
+
   // The main-screen wash and the Focus mode base share this dark colour.
   static const nightWash = Color(0xFF121317);
 
