@@ -274,40 +274,33 @@ class _CoverToggle extends StatelessWidget {
   final Track track;
   final bool on;
 
+  // Enters Focus. Inside Focus the capsule never exits it; only Esc or a
+  // click on the cover does.
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final c = AgColors.of(context);
-    final focus = FocusMotion.maybeOf(context)?.focus;
-    Widget body(bool fly) => Interactive(
-      onTap: app.focus.toggle,
-      semanticLabel: on ? 'Exit focus mode' : 'Focus mode',
+    return Interactive(
+      onTap: app.focus.enter,
+      semanticLabel: on ? null : 'Focus mode',
       builder: (context, s) => FocusRing(
         show: s.focused,
         radius: Dp.rCover,
         child: Container(
           key: const ValueKey('capsule-cover'),
-          foregroundDecoration: on && !fly
+          foregroundDecoration: on
               ? BoxDecoration(
                   borderRadius: BorderRadius.circular(Dp.rCover),
                   border: Border.all(color: c.coverRim, width: 1.5),
                 )
               : null,
-          child: Opacity(
-            opacity: fly ? 0 : 1,
-            child: ArtImage(
-                url: track.artworkUrl,
-                size: Dp.playerCover,
-                radius: Dp.rCover,
-                artSize: ArtSize.t300),
-          ),
+          child: ArtImage(
+              url: track.artworkUrl,
+              size: Dp.playerCover,
+              radius: Dp.rCover,
+              artSize: ArtSize.t300),
         ),
       ),
-    );
-    if (focus == null) return body(false);
-    return AnimatedBuilder(
-      animation: focus,
-      builder: (context, _) => body(focus.value > 0),
     );
   }
 }

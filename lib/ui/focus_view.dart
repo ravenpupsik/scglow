@@ -50,9 +50,6 @@ abstract final class FocusGeo {
   static const reduced = Duration(milliseconds: 150);
   static const swap = Duration(milliseconds: 600);
 
-  // Kept so the outgoing main-screen wash can still ease slightly.
-  static const zoom = 0.06;
-
   static const brandInterval = Interval(0 / 540, 220 / 540, curve: Curves.easeInCubic);
   static const tabsInterval = Interval(30 / 540, 250 / 540, curve: Curves.easeInCubic);
   static const actionsInterval = Interval(60 / 540, 280 / 540, curve: Curves.easeInCubic);
@@ -154,9 +151,6 @@ class FocusLayout {
       Dp.playerH,
     );
   }
-
-  static Rect thumbOn(Rect capsule) =>
-      Rect.fromLTWH(capsule.left + FocusGeo.thumbX, capsule.top + FocusGeo.thumbY, FocusGeo.thumb, FocusGeo.thumb);
 }
 
 enum FocusChromeLayer { brand, tabs, actions, list }
@@ -249,7 +243,8 @@ class FocusChrome extends StatelessWidget {
 
 // Always follows the player's current track, not the one Focus opened with.
 // The sharp cover switches over 600 ms (an AnimatedSwitcher keyed by track id)
-// with a soft glow of its own colours under it.
+// with a soft glow of its own colours under it. [sharp] cross-fades the cached
+// main-screen blur into the sharp cover; the shadow comes in with it.
 class FocusCover extends StatefulWidget {
   const FocusCover({
     super.key,
@@ -257,6 +252,8 @@ class FocusCover extends StatefulWidget {
     required this.side,
     this.radius = FocusGeo.radius,
     this.glowOpacity = 1,
+    this.sharp = 1,
+    this.blur,
     this.onTap,
   });
 
@@ -264,6 +261,8 @@ class FocusCover extends StatefulWidget {
   final double side;
   final double radius;
   final double glowOpacity;
+  final double sharp;
+  final Widget? blur;
   final VoidCallback? onTap;
 
   @override
@@ -344,19 +343,30 @@ class _FocusCoverState extends State<FocusCover> {
           ? ArtPlaceholder(key: ValueKey('focus-placeholder|$_shownKey'), size: s, radius: r)
           : _SharpCover(key: ValueKey(_shownKey), url: url, low: _shownLow, side: s, radius: r),
     );
+    final t = widget.sharp.clamp(0.0, 1.0);
+    final blur = widget.blur;
     art = DecoratedBox(
       key: const ValueKey('focus-cover'),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(r),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x59000000),
+            color: Color.fromRGBO(0, 0, 0, 0.35 * t),
             blurRadius: FocusGeo.shadowBlur,
-            offset: Offset(0, FocusGeo.shadowY),
+            offset: const Offset(0, FocusGeo.shadowY),
           ),
         ],
       ),
-      child: SizedBox.square(dimension: s, child: art),
+      child: SizedBox.square(
+        dimension: s,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (blur != null && t < 1) Opacity(opacity: 1 - t, child: blur),
+            Opacity(opacity: t, child: art),
+          ],
+        ),
+      ),
     );
     if (widget.onTap != null) {
       art = GestureDetector(onTap: widget.onTap, child: art);

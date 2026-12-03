@@ -456,7 +456,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       app.updates.onSilentOffer = _onSilentOffer;
       _anim.value = _wantOpen ? 1 : 0;
       _focusAnim.value = app.focus.isOn ? 1 : 0;
-      _chromeOffstage = app.focus.isOn && !_reduce;
+      _chromeOffstage = app.focus.isOn;
     }
     _preload();
   }
@@ -493,7 +493,8 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final app = _app;
     if (app == null) return;
     final target = _wantOpen ? 1.0 : 0.0;
-    if (target == 1 && app.focus.isOn && _focusAnim.value < 1) return;
+    final v = _focusAnim.value;
+    if (target == 1 && ((app.focus.isOn && v < 1) || (v > 0 && v < 1))) return;
     if ((_anim.value - target).abs() < 1e-6 && !_anim.isAnimating) return;
     if (_reduce) {
       _anim.animateTo(target, duration: FocusGeo.reduced, curve: Curves.linear);
@@ -516,27 +517,24 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   }
 
   void _driveFocus(bool on) {
-    if (_reduce) {
-      if (_chromeOffstage != on) setState(() => _chromeOffstage = on);
-      _focusAnim
-        ..duration = FocusGeo.reduced
-        ..reverseDuration = FocusGeo.reduced
-        ..animateTo(on ? 1 : 0, duration: FocusGeo.reduced, curve: Curves.linear);
-      return;
-    }
-    _focusAnim.duration = FocusGeo.enter;
-    _focusAnim.reverseDuration = FocusGeo.exit;
+    final reduce = _reduce;
+    final enter = reduce ? FocusGeo.reduced : FocusGeo.enter;
+    final exit = reduce ? FocusGeo.reduced : FocusGeo.exit;
+    _focusAnim
+      ..duration = enter
+      ..reverseDuration = exit;
     if (on) {
       if (_chromeOffstage) setState(() => _chromeOffstage = false);
-      _focusAnim.animateTo(1, duration: FocusGeo.enter * (1 - _focusAnim.value));
+      _focusAnim.animateTo(1, duration: enter * (1 - _focusAnim.value));
     } else {
-      _exitFocus();
+      _exitFocus(exit);
     }
   }
 
-  void _exitFocus() {
+  // Offstage and TickerMode come off first; the reverse starts a frame later.
+  void _exitFocus(Duration exit) {
     void run() {
-      _focusAnim.animateTo(0, duration: FocusGeo.exit * _focusAnim.value);
+      _focusAnim.animateTo(0, duration: exit * _focusAnim.value);
     }
 
     if (_chromeOffstage) {
@@ -553,13 +551,13 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     if (!mounted) return;
     if (status == AnimationStatus.completed &&
         _focusAnim.value == 1 &&
-        (_app?.focus.isOn ?? false) &&
-        !_reduce) {
+        (_app?.focus.isOn ?? false)) {
       if (!_chromeOffstage) setState(() => _chromeOffstage = true);
       _drivePanel();
     }
-    if (status == AnimationStatus.dismissed && _chromeOffstage) {
-      setState(() => _chromeOffstage = false);
+    if (status == AnimationStatus.dismissed) {
+      if (_chromeOffstage) setState(() => _chromeOffstage = false);
+      _drivePanel();
     }
   }
 
@@ -605,7 +603,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
   void _settleChrome() {
     final on = _app?.focus.isOn ?? false;
-    if (on && _focusAnim.value == 1 && !_focusAnim.isAnimating && !_reduce && !_chromeOffstage) {
+    if (on && _focusAnim.value == 1 && !_focusAnim.isAnimating && !_chromeOffstage) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_chromeOffstage && (_app?.focus.isOn ?? false) && _focusAnim.value == 1) {
           setState(() => _chromeOffstage = true);
@@ -650,24 +648,26 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         final listRest = g.listRestLeft(listInner);
                         final lay = FocusLayout.of(size, panelT: _anim.value);
                         final restCap = FocusLayout.restCapsule(size, PlayerGeo.width(size.width));
-                        final heroT = reduce ? _focusAnim.value : _heroFade.value;
+                        final v = _focusAnim.value;
+                        final heroT = reduce ? v : _heroFade.value;
                         final glowT = glowAnim.value;
-                        final inFocus = _focusAnim.value > 0;
+                        final inFocus = v > 0;
+                        // From the first frame of enter the cover layer sits above
+                        // the chrome, and stays there until the exit has finished.
+                        final raised = inFocus || app.focus.isOn;
                         final normalW = PlayerGeo.width(size.width);
                         final barW = inFocus ? lay.capWidth : normalW;
-                        final startThumb = FocusLayout.thumbOn(restCap);
-                        final coverRect = reduce
-                            ? lay.cover
-                            : Rect.lerp(startThumb, lay.cover, heroT)!;
+                        final restRect = CoverBackground.coverRect(size);
+                        final coverRect = reduce ? lay.cover : Rect.lerp(restRect, lay.cover, heroT)!;
+                        final restRadius =
+                            restRect.width * (1 - 2 * CoverArt.inset) * CoverArt.corner;
                         final coverRadius = reduce
                             ? FocusGeo.radius
-                            : FocusGeo.thumbRadius +
-                                (FocusGeo.radius - FocusGeo.thumbRadius) * heroT;
+                            : restRadius + (FocusGeo.radius - restRadius) * heroT;
                         final capY = restCap.top + (lay.capsule.top - restCap.top) * heroT;
-                        final capPos = Offset(
-                          inFocus ? lay.capsule.left : restCap.left,
-                          inFocus ? capY : restCap.top,
-                        );
+                        final capPos = reduce
+                            ? (inFocus ? lay.capsule.topLeft : restCap.topLeft)
+                            : Offset(inFocus ? lay.capsule.left : restCap.left, inFocus ? capY : restCap.top);
 
                         Widget chrome = Column(
                           children: [
@@ -692,13 +692,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           ],
                         );
                         final hideChrome = _chromeOffstage ||
-                            (app.focus.isOn && _focusAnim.value >= 1 - 1e-6 && !reduce);
-                        if (hideChrome) {
-                          chrome = Offstage(
-                            offstage: true,
-                            child: TickerMode(enabled: false, child: chrome),
-                          );
-                        }
+                            (app.focus.isOn && _focusAnim.value >= 1 - 1e-6);
+                        chrome = Offstage(
+                          offstage: hideChrome,
+                          child: TickerMode(enabled: !hideChrome, child: chrome),
+                        );
+                        chrome = IgnorePointer(
+                          key: const ValueKey('chrome'),
+                          ignoring: raised,
+                          child: ExcludeFocus(excluding: raised, child: chrome),
+                        );
 
                         final buttons = Positioned(
                           key: const ValueKey('window-buttons'),
@@ -706,10 +709,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           top: 0,
                           height: Dp.topBar,
                           child: IgnorePointer(
-                            ignoring: _focusAnim.value > 0,
+                            ignoring: raised,
                             child: Opacity(
                               opacity: reduce
-                                  ? (inFocus ? 0.0 : 1.0)
+                                  ? (raised ? 0.0 : 1.0)
                                   : 1 -
                                       FocusGeo.brandInterval.transform(
                                         _focusAnim.value.clamp(0.0, 1.0),
@@ -719,23 +722,37 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           ),
                         );
 
+                        final scene = _scene!;
                         final hero = Positioned.fromRect(
                           key: const ValueKey('focus-art'),
                           rect: coverRect,
-                          child: Opacity(
-                            opacity: inFocus ? 1 : 0,
-                            child: IgnorePointer(
-                              ignoring: !inFocus,
-                              child: FocusCover(
-                                player: app.player,
-                                side: coverRect.width,
-                                radius: coverRadius,
-                                glowOpacity: glowT,
-                                onTap: app.focus.toggle,
-                              ),
+                          child: IgnorePointer(
+                            ignoring: !inFocus,
+                            child: FocusCover(
+                              player: app.player,
+                              side: coverRect.width,
+                              radius: coverRadius,
+                              glowOpacity: glowT,
+                              sharp: heroT,
+                              blur: reduce ? null : CoverBlur(scene: scene),
+                              onTap: app.focus.toggle,
                             ),
                           ),
                         );
+                        // With less motion the blur does not travel: it fades out
+                        // where it rests while the sharp cover fades in.
+                        final restBlur = Positioned.fromRect(
+                          key: const ValueKey('rest-blur'),
+                          rect: restRect,
+                          child: IgnorePointer(
+                            child: Opacity(
+                              opacity: 1 - v,
+                              child: CoverBlur(scene: scene),
+                            ),
+                          ),
+                        );
+                        final showRestBlur = reduce && v < 1;
+                        final showHero = !reduce || inFocus;
 
                         final capsule = Positioned(
                           key: const ValueKey('capsule'),
@@ -743,8 +760,25 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           top: capPos.dy,
                           width: barW,
                           height: app.focus.isOn ? FocusGeo.focusBarH : Dp.playerH,
-                          child: _bar(app, barW),
+                          child: reduce && inFocus && v < 1
+                              ? Opacity(opacity: v, child: _bar(app, barW))
+                              : _bar(app, barW),
                         );
+                        final capsuleGhost = reduce && inFocus && v < 1
+                            ? Positioned(
+                                key: const ValueKey('capsule-ghost'),
+                                left: restCap.left,
+                                top: restCap.top,
+                                width: normalW,
+                                height: Dp.playerH,
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: 1 - v,
+                                    child: FloatingPlayer(width: normalW),
+                                  ),
+                                ),
+                              )
+                            : null;
 
                         Widget? panelLayer;
                         if (shown) {
@@ -791,15 +825,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           }
                         }
 
-                        final restBlur = Positioned.fromRect(
-                          key: const ValueKey('rest-blur'),
-                          rect: CoverBackground.coverRect(size),
-                          child: IgnorePointer(child: CoverBlur(scene: _scene!)),
-                        );
-
                         return Stack(
                           children: [
-                            if (!inFocus) restBlur,
+                            if (!raised && showRestBlur) restBlur,
+                            if (!raised && showHero) hero,
                             if (inFocus)
                               const Positioned.fill(
                                 key: ValueKey('focus-drag'),
@@ -826,9 +855,11 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                   ),
                                 ),
                               ),
-                            hero,
+                            if (raised && showRestBlur) restBlur,
+                            if (raised && showHero) hero,
+                            ?capsuleGhost,
                             capsule,
-                             ?panelLayer,
+                            ?panelLayer,
                             buttons,
                             const SnackbarHost(key: ValueKey('snackbar')),
                           ],
