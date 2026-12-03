@@ -53,7 +53,6 @@ class AgColors extends ThemeExtension<AgColors> {
     required this.switchKnob,
     required this.switchOn,
     required this.tipFill,
-    required this.gridDot,
     required this.hitZone,
     required this.cardShadow,
     required this.dropTop,
@@ -80,7 +79,7 @@ class AgColors extends ThemeExtension<AgColors> {
   final Color artist, heartRest, playingFill, menuFill;
   final Color tabThumb, tabThumbRim, tabDivider;
   final Color switchTrack, switchRim, switchKnob, switchOn;
-  final Color tipFill, gridDot, hitZone, cardShadow;
+  final Color tipFill, hitZone, cardShadow;
 
   final Color dropTop, dropMid, dropBottom, dropHighlight, dropRim, dropGlyph;
 
@@ -192,7 +191,6 @@ class AgColors extends ThemeExtension<AgColors> {
     switchKnob: Color(0xFFFFFFFF),
     switchOn: Color(0xFF1A1A1E),
     tipFill: Color(0xFFFAFAFC),
-    gridDot: Color.fromRGBO(26, 26, 30, 0.07),
     hitZone: Color.fromRGBO(26, 26, 30, 0.04),
     dropTop: Color.fromRGBO(240, 50, 58, 1),
     dropMid: Color(0xFFE5232B),
@@ -257,7 +255,6 @@ class AgColors extends ThemeExtension<AgColors> {
     switchKnob: Color(0xFFE8E8EE),
     switchOn: Color(0xFFF3F3F5),
     tipFill: Color(0xFF141418),
-    gridDot: Color.fromARGB(18, 255, 255, 255),
     hitZone: Color.fromRGBO(255, 255, 255, 0.04),
     dropTop: Color.fromRGBO(240, 50, 58, 1),
     dropMid: Color(0xFFE5232B),

@@ -144,7 +144,7 @@ class _SmokeBackgroundState extends State<SmokeBackground> {
                   ),
                 ),
                 RepaintBoundary(
-                  child: CustomPaint(painter: DotGridPainter(c.gridDot)),
+                  child: CustomPaint(painter: const DitherPainter()),
                 ),
               ],
             );
@@ -155,33 +155,55 @@ class _SmokeBackgroundState extends State<SmokeBackground> {
   }
 }
 
-class DotGridPainter extends CustomPainter {
-  DotGridPainter(this.color, {this.dot = 1.4});
-
-  final Color color;
-
-  final double dot;
-  static const pitch = 12.0;
+// Same Gaussian dither as the window wash (σ ≈ 0.45, hardLight).
+class DitherPainter extends CustomPainter {
+  const DitherPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pts = <Offset>[
-      for (var y = pitch / 2; y < size.height; y += pitch)
-        for (var x = pitch / 2; x < size.width; x += pitch) Offset(x, y),
-    ];
-    canvas.drawPoints(
-      ui.PointMode.points,
-      pts,
+    DitherTile.ensure();
+    final img = DitherTile.image;
+    if (img == null) return;
+    canvas.drawRect(
+      Offset.zero & size,
       Paint()
-        ..color = color
-        ..strokeWidth = dot
-        ..strokeCap = StrokeCap.round,
+        ..shader = ui.ImageShader(
+          img,
+          TileMode.repeated,
+          TileMode.repeated,
+          Matrix4.identity().storage,
+        )
+        ..blendMode = BlendMode.hardLight,
     );
   }
 
   @override
-  bool shouldRepaint(DotGridPainter old) =>
-      old.color != color || old.dot != dot;
+  bool shouldRepaint(DitherPainter old) => false;
+}
+
+class DitherTile {
+  static ui.Image? image;
+  static bool _loading = false;
+  static const size = 256;
+
+  static void ensure() {
+    if (image != null || _loading) return;
+    _loading = true;
+    final px = Uint8List(size * size * 4);
+    final rng = math.Random(11);
+    for (var i = 0; i < size * size; i++) {
+      final u1 = math.max(rng.nextDouble(), 1e-12);
+      final u2 = rng.nextDouble();
+      final g = math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2) * 0.45;
+      final v = (128 + g).round().clamp(0, 255);
+      final o = i * 4;
+      px[o] = px[o + 1] = px[o + 2] = v;
+      px[o + 3] = 255;
+    }
+    ui.decodeImageFromPixels(px, size, size, ui.PixelFormat.rgba8888, (img) {
+      image = img;
+    });
+  }
 }
 
 class GroupCard extends StatelessWidget {

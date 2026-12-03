@@ -1280,29 +1280,3 @@ class _Spot extends StatelessWidget {
     );
   }
 }
-
-class DitherTile {
-  static ui.Image? image;
-  static bool _loading = false;
-  static const size = 256;
-
-  static void ensure() {
-    if (image != null || _loading) return;
-    _loading = true;
-    final px = Uint8List(size * size * 4);
-    final rng = math.Random(11);
-    for (var i = 0; i < size * size; i++) {
-      final u1 = math.max(rng.nextDouble(), 1e-12);
-      final u2 = rng.nextDouble();
-      final g = math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2) * 0.45;
-      final v = (128 + g).round().clamp(0, 255);
-      final o = i * 4;
-      px[o] = px[o + 1] = px[o + 2] = v;
-      px[o + 3] = 255;
-    }
-    ui.decodeImageFromPixels(px, size, size, ui.PixelFormat.rgba8888, (img) {
-      image = img;
-    });
-  }
-}
-
