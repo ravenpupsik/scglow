@@ -31,6 +31,14 @@ abstract final class FocusGeo {
   static const overlayAt = Dp.playerMinW + 2 * inset;
   static const overlayScrim = Color(0x66121317);
 
+  // Previous / next previews behind the cover.
+  static const sideScale = 0.78;
+  static const sideStrip = 90.0;
+  static const sideDrop = 20.0;
+  static const sideAlpha = 0.85;
+  static const sideDim = Color(0x33000000);
+  static const sideGap = 32.0;
+
   // Extra band under the transport so Focus can show the count row
   // without covering the seek bar. The resting capsule stays Dp.playerH.
   static const focusStats = 20.0;
@@ -142,6 +150,21 @@ class FocusLayout {
       capWidth: capW,
     );
   }
+
+  // The side card is 0.78 of the cover and shows a 90 dp strip past the
+  // cover edge, 20 dp lower; the centre offset follows from the strip.
+  static Rect sideRect(Rect cover, {required bool left}) {
+    final side = cover.width * FocusGeo.sideScale;
+    final offset = cover.width / 2 + FocusGeo.sideStrip - side / 2;
+    final cx = cover.center.dx + (left ? -offset : offset);
+    return Rect.fromCenter(
+      center: Offset(cx, cover.center.dy + FocusGeo.sideDrop),
+      width: side,
+      height: side,
+    );
+  }
+
+  bool get sidesFit => leftWidth >= side + 2 * (FocusGeo.sideStrip + FocusGeo.sideGap);
 
   static Rect restCapsule(Size size, double capW) {
     return Rect.fromLTWH(
@@ -488,6 +511,73 @@ class _Halo extends StatelessWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+// A previous or next track behind the cover: always sharp, α 0.85 with a
+// 20% black dim, no glow and no caption. A click plays it; Focus stays.
+class FocusSide extends StatelessWidget {
+  const FocusSide({
+    super.key,
+    required this.player,
+    required this.previous,
+    required this.opacity,
+  });
+
+  final PlayerController player;
+  final bool previous;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: player,
+      builder: (context, _) {
+        final q = player.queue;
+        final i = previous ? q.previousIndex() : q.nextIndex();
+        final items = q.items;
+        final t = i == null || i == q.index || i >= items.length ? null : items[i];
+        final url = FocusGeo.artUrlOf(t);
+        Widget card = url == null
+            ? const SizedBox.shrink(key: ValueKey('side-none'))
+            : MouseRegion(
+                key: ValueKey('side|${t!.id}|$url'),
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => player.playAt(i!),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(FocusGeo.radius),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image(
+                          image: FocusGeo.provider(url),
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.medium,
+                          errorBuilder: (context, _, _) => const SizedBox.shrink(),
+                        ),
+                        const ColoredBox(color: FocusGeo.sideDim),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+        card = AnimatedSwitcher(
+          duration: FocusGeo.swap,
+          switchInCurve: Curves.linear,
+          switchOutCurve: const Threshold(0),
+          layoutBuilder: (current, previous) => Stack(
+            fit: StackFit.expand,
+            children: [...previous, ?current],
+          ),
+          child: card,
+        );
+        return RepaintBoundary(
+          child: Opacity(opacity: FocusGeo.sideAlpha * opacity.clamp(0.0, 1.0), child: card),
+        );
+      },
     );
   }
 }

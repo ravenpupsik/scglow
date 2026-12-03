@@ -470,7 +470,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     if (t == null || t.id == _preloaded) return;
     _preloaded = t.id;
     final next = _app?.player.upNext;
-    for (final track in [t, if (next != null && next.isNotEmpty) next.first]) {
+    final q = _app?.player.queue;
+    final pi = q?.previousIndex();
+    final prev = q == null || pi == null || pi == q.index ? null : q.items[pi];
+    for (final track in [t, if (next != null && next.isNotEmpty) next.first, ?prev]) {
       final url = FocusGeo.artUrlOf(track);
       if (url != null) {
         precacheImage(FocusGeo.provider(url), context, onError: (_, _) {});
@@ -751,6 +754,20 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             ),
                           ),
                         );
+                        final sides = inFocus && !shown && lay.sidesFit
+                            ? [
+                                for (final left in [true, false])
+                                  Positioned.fromRect(
+                                    key: ValueKey(left ? 'focus-prev' : 'focus-next'),
+                                    rect: FocusLayout.sideRect(coverRect, left: left),
+                                    child: FocusSide(
+                                      player: app.player,
+                                      previous: left,
+                                      opacity: heroT,
+                                    ),
+                                  ),
+                              ]
+                            : const <Widget>[];
                         final showRestBlur = reduce && v < 1;
                         final showHero = !reduce || inFocus;
 
@@ -856,6 +873,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                 ),
                               ),
                             if (raised && showRestBlur) restBlur,
+                            ...sides,
                             if (raised && showHero) hero,
                             ?capsuleGhost,
                             capsule,
