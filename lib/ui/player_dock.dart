@@ -468,15 +468,17 @@ class _FocusCounts extends StatelessWidget {
   final Track track;
 
   static const _gap = 12.0;
-  static const _color = Color.fromRGBO(255, 255, 255, 0.55);
+  static const _night = Color.fromRGBO(255, 255, 255, 0.55);
 
   @override
   Widget build(BuildContext context) {
-    final style = AgType.ui(13, _color);
+    final c = AgColors.of(context);
+    final color = c.isNight ? _night : c.artist;
+    final style = AgType.ui(13, color);
     Widget block(AgGlyph glyph, int? count) => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AgIcon(glyph, color: _color, size: 14),
+            AgIcon(glyph, color: color, size: 14),
             const SizedBox(width: 4),
             Text(formatCount(count),
                 maxLines: 1, softWrap: false, style: style),
