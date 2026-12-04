@@ -133,7 +133,7 @@ class SignInWebView extends StatefulWidget {
   State<SignInWebView> createState() => _SignInWebViewState();
 }
 
-enum _Edge { none, starting, waiting, restoring }
+enum _Edge { none, starting, waiting, restoring, busy }
 
 class _SignInWebViewState extends State<SignInWebView> {
   InAppWebViewController? _controller;
@@ -164,13 +164,13 @@ class _SignInWebViewState extends State<SignInWebView> {
     final edge = _edgeProcess;
     _edgeProcess = null;
     if (_edge != _Edge.none) {
-      edge?.kill();
       final web = widget.web;
       unawaited(() async {
-        try {
-          await edge?.exitCode.timeout(const Duration(seconds: 10));
-        } catch (_) {}
-        await web.reattach();
+        edge?.kill();
+        await web.closeProfileEdge();
+        for (var i = 0; i < 4; i++) {
+          if (await web.reattach()) return;
+        }
       }());
     }
     super.dispose();
@@ -199,7 +199,7 @@ class _SignInWebViewState extends State<SignInWebView> {
       DiagLog.write('auth: $event ${WebSession.logUrl(url)}');
 
   // Google refuses embedded browsers, so its sign-in runs in a real Edge window
-  // on the same profile; the session cookie is read back once Edge has closed.
+  // on the same profile; the session cookie is read back once that window is gone.
   Future<void> _toEdge(String url) async {
     if (_edge != _Edge.none || _done || !mounted) return;
     final run = ++_run;
@@ -217,26 +217,39 @@ class _SignInWebViewState extends State<SignInWebView> {
     await WidgetsBinding.instance.endOfFrame;
     final free = await widget.web.releaseForBrowser();
     if (run != _run) return;
-    final p = free ? await widget.web.openInEdge(url) : null;
+    if (!free) {
+      setState(() => _edge = _Edge.busy);
+      return;
+    }
+    final p = await widget.web.openInEdge(url);
     if (run != _run) {
       p?.kill();
       return;
     }
-    if (p == null) {
-      await _restore(run,
-          note: free
-              ? 'Microsoft Edge could not be started for Google sign-in.'
-              : 'The sign-in profile is busy, so Edge could not open it.');
+    if (p != null) {
+      unawaited(p.exitCode.then((code) => DiagLog.write('auth: Edge launcher exited, code $code')));
+    }
+    final owned =
+        p != null && await widget.web.waitProfileOwned(const Duration(seconds: 10));
+    if (run != _run) return;
+    if (!owned) {
+      DiagLog.write('auth: Edge did not take the profile, start failed');
+      p?.kill();
+      await _restore(run, note: 'Microsoft Edge could not be started for Google sign-in.');
       return;
     }
     _edgeProcess = p;
     setState(() => _edge = _Edge.waiting);
-    final code = await p.exitCode;
-    DiagLog.write('auth: Edge exited, code $code');
+    await widget.web.waitProfileClosed(() => run != _run || !mounted);
     if (run != _run || !mounted) return;
     _edgeProcess = null;
+    DiagLog.write('auth: Edge window closed, profile free');
     setState(() => _edge = _Edge.restoring);
-    await widget.web.reattach();
+    if (!await widget.web.reattach()) {
+      if (run != _run || !mounted) return;
+      setState(() => _edge = _Edge.busy);
+      return;
+    }
     if (run != _run || !mounted) return;
     String? token;
     try {
@@ -252,9 +265,14 @@ class _SignInWebViewState extends State<SignInWebView> {
         note: 'Sign-in in Edge did not finish. Try again or use another option.');
   }
 
+  // Back to the in-app sign-in, but only once the environment is really raised.
   Future<void> _restore(int run, {String? note}) async {
-    await widget.web.reattach();
+    final ok = await widget.web.reattach();
     if (run != _run || !mounted) return;
+    if (!ok) {
+      setState(() => _edge = _Edge.busy);
+      return;
+    }
     setState(() {
       _edge = _Edge.none;
       _note = note;
@@ -263,17 +281,18 @@ class _SignInWebViewState extends State<SignInWebView> {
     _startPoll();
   }
 
-  Future<void> _cancelEdge() async {
-    if (_edge != _Edge.waiting) return;
+  // Cancel and Retry: end only our Edge when asked, then attach only if free.
+  Future<void> _leaveEdge({required bool close}) async {
     final run = ++_run;
     final p = _edgeProcess;
     _edgeProcess = null;
-    DiagLog.write('auth: Cancel, closing Edge');
+    DiagLog.write('auth: ${close ? 'Cancel' : 'Retry'}, '
+        '${close ? 'closing the sign-in Edge' : 'checking the profile'}');
     setState(() => _edge = _Edge.restoring);
-    p?.kill();
-    try {
-      await p?.exitCode.timeout(const Duration(seconds: 10));
-    } catch (_) {}
+    if (close) {
+      p?.kill();
+      await widget.web.closeProfileEdge();
+    }
     await _restore(run);
   }
 
@@ -282,7 +301,8 @@ class _SignInWebViewState extends State<SignInWebView> {
       case _Edge.none:
         widget.onCancel();
       case _Edge.waiting:
-        unawaited(_cancelEdge());
+      case _Edge.busy:
+        unawaited(_leaveEdge(close: true));
       case _Edge.starting:
       case _Edge.restoring:
         break;
@@ -290,6 +310,40 @@ class _SignInWebViewState extends State<SignInWebView> {
   }
 
   Widget _edgeMessage(AgColors c) {
+    if (_edge == _Edge.busy) {
+      return Container(
+        color: c.bg,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('The sign-in profile is still in use',
+                textAlign: TextAlign.center,
+                style: AgType.ui(22, c.ink, weight: 600)),
+            const SizedBox(height: 10),
+            Text(
+              'A Microsoft Edge window opened by scglow has not released the '
+              'sign-in data yet. Close it, then press Retry.',
+              textAlign: TextAlign.center,
+              style: AgType.ui(13, c.ink2),
+            ),
+            const SizedBox(height: 22),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PrimaryButton(
+                    label: 'Retry',
+                    width: 120,
+                    onTap: () => unawaited(_leaveEdge(close: false))),
+                const SizedBox(width: 12),
+                SecondaryButton(label: 'Cancel', height: 36, onTap: _onCancel),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     final (title, body) = switch (_edge) {
       _Edge.waiting => (
           'Finish signing in in Microsoft Edge',

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart' show Size;
@@ -54,25 +55,122 @@ class WebSession implements WebWriter {
       ? null
       : '$_dataDir${Platform.pathSeparator}EBWebView';
 
-  // Chromium holds this file open (delete-on-close) while a browser process
-  // owns the profile.
-  Future<bool> _waitProfileFree() async {
+  File? get _lockFile {
     final dir = browserProfileDir;
-    if (dir == null) return false;
-    final lock = File('$dir${Platform.pathSeparator}lockfile');
-    final until = DateTime.now().add(const Duration(seconds: 15));
-    while (await lock.exists()) {
-      if (DateTime.now().isAfter(until)) {
-        try {
-          await lock.delete();
-          return true;
-        } catch (_) {
-          return false;
+    return dir == null ? null : File('$dir${Platform.pathSeparator}lockfile');
+  }
+
+  // True when a command line starts msedge.exe on exactly this profile folder.
+  static bool commandLineUsesDir(String commandLine, String dir) {
+    final text = commandLine.replaceAll('"', '').toLowerCase();
+    var folder = dir.toLowerCase();
+    while (folder.endsWith('\\')) {
+      folder = folder.substring(0, folder.length - 1);
+    }
+    final needle = '--user-data-dir=$folder';
+    var at = text.indexOf(needle);
+    while (at >= 0) {
+      final end = at + needle.length;
+      if (end == text.length) return true;
+      var next = text[end];
+      var rest = end + 1;
+      if (next == '\\') {
+        if (rest == text.length) return true;
+        next = text[rest];
+        rest++;
+      }
+      if (next == ' ' && (rest == text.length || '-/h'.contains(text[rest]))) {
+        return true;
+      }
+      at = text.indexOf(needle, end);
+    }
+    return false;
+  }
+
+  // Process ids of msedge.exe started with this profile folder, nothing else.
+  // Null when the process list could not be read.
+  Future<List<int>?> profileEdgePids() async {
+    final dir = browserProfileDir;
+    if (dir == null || !Platform.isWindows) return const [];
+    const script = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; '
+        'Get-CimInstance Win32_Process | Where-Object { \$_.Name -eq \'msedge.exe\' } '
+        '| ForEach-Object { \'\' + \$_.ProcessId + [char]9 + \$_.CommandLine }';
+    try {
+      final r = await Process.run(
+        'powershell.exe',
+        const ['-NoProfile', '-NonInteractive', '-Command', script],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 20));
+      if (r.exitCode != 0) {
+        DiagLog.write('auth: process list failed, code ${r.exitCode}');
+        return null;
+      }
+      final pids = <int>[];
+      for (final line in '${r.stdout}'.split('\n')) {
+        final tab = line.indexOf('\t');
+        if (tab <= 0) continue;
+        final pid = int.tryParse(line.substring(0, tab).trim());
+        if (pid != null && commandLineUsesDir(line.substring(tab + 1), dir)) {
+          pids.add(pid);
         }
       }
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      return pids;
+    } catch (e) {
+      DiagLog.write('auth: process list failed: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  // The profile is in use while its lockfile exists or an Edge started on it
+  // is alive. The lockfile is only ever read, never deleted.
+  Future<bool> profileInUse() async {
+    final lock = _lockFile;
+    if (lock == null) return true;
+    if (await lock.exists()) return true;
+    final pids = await profileEdgePids();
+    return pids != null && pids.isNotEmpty;
+  }
+
+  Future<bool> waitProfileFree([Duration limit = const Duration(seconds: 15)]) async {
+    final until = DateTime.now().add(limit);
+    while (await profileInUse()) {
+      if (DateTime.now().isAfter(until)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     return true;
+  }
+
+  // After launching Edge: true once the profile shows signs of an owner.
+  Future<bool> waitProfileOwned(Duration grace) async {
+    final until = DateTime.now().add(grace);
+    while (!await profileInUse()) {
+      if (DateTime.now().isAfter(until)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    return true;
+  }
+
+  // Returns once nothing owns the profile any more, or when stop() says so.
+  Future<void> waitProfileClosed(bool Function() stop) async {
+    while (!stop() && await profileInUse()) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+  }
+
+  // Ends the Edge processes started on this profile folder and no others.
+  Future<void> closeProfileEdge() async {
+    final until = DateTime.now().add(const Duration(seconds: 10));
+    while (true) {
+      final pids = await profileEdgePids();
+      if (pids == null || pids.isEmpty) break;
+      DiagLog.write('auth: ending ${pids.length} Edge process(es) of the sign-in profile');
+      for (final pid in pids) {
+        Process.killPid(pid);
+      }
+      if (DateTime.now().isAfter(until)) break;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   // Closes the headless page and disposes the environment so that a real
@@ -88,19 +186,29 @@ class WebSession implements WebWriter {
     try {
       await env?.dispose();
     } catch (_) {}
-    final free = await _waitProfileFree();
+    final free = await waitProfileFree();
     DiagLog.write('auth: WebView2 environment disposed, profile '
-        '${free ? 'free' : 'still locked'}');
+        '${free ? 'free' : 'still in use'}');
     return free;
   }
 
-  // Raises the environment again once nothing else holds the profile.
-  Future<void> reattach() async {
-    if (!_released) return;
-    final free = await _waitProfileFree();
-    if (!free) DiagLog.write('auth: profile still locked, attaching anyway');
+  Future<bool>? _reattaching;
+
+  // Raises the environment only when the profile is free; false means it is
+  // still in use and no environment was created.
+  Future<bool> reattach() => _reattaching ??= _reattachNow().whenComplete(() {
+        _reattaching = null;
+      });
+
+  Future<bool> _reattachNow() async {
+    if (!_released) return true;
+    if (!await waitProfileFree()) {
+      DiagLog.write('auth: profile still in use, not attaching');
+      return false;
+    }
     await init();
     DiagLog.write('auth: WebView2 environment raised again');
+    return true;
   }
 
   static Future<String?> findEdge() async {
@@ -128,7 +236,7 @@ class WebSession implements WebWriter {
   }
 
   // Starts a separate Edge on the WebView2 profile. Call releaseForBrowser
-  // first; the caller waits on exitCode before calling reattach.
+  // first. The returned process may only be a launcher stub that exits at once.
   Future<Process?> openInEdge(String url) async {
     final dir = browserProfileDir;
     final exe = await findEdge();
