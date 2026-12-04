@@ -295,7 +295,8 @@ class _TitleBlock extends StatelessWidget {
     final app = AppScope.of(context);
     final c = AgColors.of(context);
     final liked = app.library.isLiked(track);
-    final artistH = (narrow ? 13 : 14) * 1.2;
+    // Text lays out on whole pixels; 14 × 1.2 = 16.8 would overflow by 0.2.
+    final artistH = ((narrow ? 13 : 14) * 1.2).ceilToDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
