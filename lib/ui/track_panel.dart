@@ -335,8 +335,6 @@ class _TitleBlock extends StatelessWidget {
   }
 }
 
-// Likes, reposts, comments under the artist. The Track model carries no
-// comment count, so that item stays a dash.
 class _Counts extends StatelessWidget {
   const _Counts({required this.track});
 
@@ -372,7 +370,7 @@ class _Counts extends StatelessWidget {
             dot(),
             item(AgGlyph.repost, track.reposts),
             dot(),
-            Flexible(child: item(AgGlyph.comment, null, last: true)),
+            Flexible(child: item(AgGlyph.comment, track.comments, last: true)),
           ],
         ),
       ),

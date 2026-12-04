@@ -93,6 +93,7 @@ class Track {
     this.plays,
     this.likes,
     this.reposts,
+    this.comments,
     this.artworkUrl,
     this.permalinkUrl,
     this.trackAuthorization,
@@ -118,6 +119,7 @@ class Track {
   final int? plays;
   final int? likes;
   final int? reposts;
+  final int? comments;
 
   final int durationMs;
   final String? artworkUrl;
@@ -132,7 +134,8 @@ class Track {
 
   final bool isStub;
 
-  bool get countsMissing => plays == null && likes == null && reposts == null;
+  bool get countsMissing =>
+      plays == null && likes == null && reposts == null && comments == null;
 
   bool sameShownMeta(Track other) =>
       id == other.id &&
@@ -142,7 +145,8 @@ class Track {
       uploaderUrl == other.uploaderUrl &&
       plays == other.plays &&
       likes == other.likes &&
-      reposts == other.reposts;
+      reposts == other.reposts &&
+      comments == other.comments;
 
   // A list payload often omits counts. Keep ones we already fetched.
   Track preservingCountsFrom(Track older) {
@@ -168,6 +172,7 @@ class Track {
       plays: keep ? older.plays : plays,
       likes: keep ? older.likes : likes,
       reposts: keep ? older.reposts : reposts,
+      comments: keep ? older.comments : comments,
     );
   }
 
@@ -218,6 +223,7 @@ class Track {
       plays: _jsonCount(json, 'playback_count'),
       likes: _jsonCount(json, 'likes_count'),
       reposts: _jsonCount(json, 'reposts_count'),
+      comments: _jsonCount(json, 'comment_count'),
       durationMs:
           (json['full_duration'] as int?) ?? (json['duration'] as int?) ?? 0,
       artworkUrl:
@@ -247,6 +253,7 @@ class Track {
         if (plays != null) 'playback_count': plays,
         if (likes != null) 'likes_count': likes,
         if (reposts != null) 'reposts_count': reposts,
+        if (comments != null) 'comment_count': comments,
         if (policy != null) 'policy': policy,
         if (monetizationModel != null) 'monetization_model': monetizationModel,
         'streamable': streamable,
