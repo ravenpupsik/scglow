@@ -18,6 +18,9 @@ class WebToken {
 class WebSession implements WebWriter {
   WebViewEnvironment? environment;
 
+  String? _dataDir;
+  bool _released = false;
+
   HeadlessInAppWebView? _headless;
   InAppWebViewController? _page;
   WebUri? _pageUrl;
@@ -32,17 +35,140 @@ class WebSession implements WebWriter {
   Future<void> init() async {
     if (!Platform.isWindows) return;
     final dir = await getApplicationSupportDirectory();
+    _dataDir = '${dir.path}${Platform.pathSeparator}webview';
     environment = await WebViewEnvironment.create(
-      settings: WebViewEnvironmentSettings(
-        userDataFolder: '${dir.path}${Platform.pathSeparator}webview',
-      ),
+      settings: WebViewEnvironmentSettings(userDataFolder: _dataDir),
     );
+    _released = false;
   }
 
   CookieManager get _cookies =>
       CookieManager.instance(webViewEnvironment: environment);
 
+  // True while the WebView2 profile is handed to a real Edge window.
+  bool get released => _released;
+
+  // WebView2 keeps its Chromium profile in EBWebView inside the user data
+  // folder; this is the --user-data-dir that Edge has to use to share it.
+  String? get browserProfileDir => _dataDir == null
+      ? null
+      : '$_dataDir${Platform.pathSeparator}EBWebView';
+
+  // Chromium holds this file open (delete-on-close) while a browser process
+  // owns the profile.
+  Future<bool> _waitProfileFree() async {
+    final dir = browserProfileDir;
+    if (dir == null) return false;
+    final lock = File('$dir${Platform.pathSeparator}lockfile');
+    final until = DateTime.now().add(const Duration(seconds: 15));
+    while (await lock.exists()) {
+      if (DateTime.now().isAfter(until)) {
+        try {
+          await lock.delete();
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    return true;
+  }
+
+  // Closes the headless page and disposes the environment so that a real
+  // Edge can open the same profile. Returns false if the profile stays busy.
+  Future<bool> releaseForBrowser() async {
+    if (!Platform.isWindows) return false;
+    _released = true;
+    _idle?.cancel();
+    await _queue;
+    await _close();
+    final env = environment;
+    environment = null;
+    try {
+      await env?.dispose();
+    } catch (_) {}
+    final free = await _waitProfileFree();
+    DiagLog.write('auth: WebView2 environment disposed, profile '
+        '${free ? 'free' : 'still locked'}');
+    return free;
+  }
+
+  // Raises the environment again once nothing else holds the profile.
+  Future<void> reattach() async {
+    if (!_released) return;
+    final free = await _waitProfileFree();
+    if (!free) DiagLog.write('auth: profile still locked, attaching anyway');
+    await init();
+    DiagLog.write('auth: WebView2 environment raised again');
+  }
+
+  static Future<String?> findEdge() async {
+    final env = Platform.environment;
+    for (final key in const ['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA']) {
+      final root = env[key];
+      if (root == null || root.isEmpty) continue;
+      final path = '$root\\Microsoft\\Edge\\Application\\msedge.exe';
+      if (await File(path).exists()) return path;
+    }
+    for (final hive in const ['HKCU', 'HKLM']) {
+      try {
+        final r = await Process.run('reg', [
+          'query',
+          '$hive\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe',
+          '/ve',
+        ]);
+        final m = RegExp(r'REG_SZ\s+(.*msedge\.exe)', caseSensitive: false)
+            .firstMatch('${r.stdout}');
+        final path = m?.group(1)?.trim();
+        if (path != null && await File(path).exists()) return path;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  // Starts a separate Edge on the WebView2 profile. Call releaseForBrowser
+  // first; the caller waits on exitCode before calling reattach.
+  Future<Process?> openInEdge(String url) async {
+    final dir = browserProfileDir;
+    final exe = await findEdge();
+    if (dir == null || exe == null) {
+      DiagLog.write('auth: Edge ${exe == null ? 'not found' : 'has no profile dir'}');
+      return null;
+    }
+    try {
+      final p = await Process.start(exe, [
+        '--user-data-dir=$dir',
+        '--new-window',
+        '--no-first-run',
+        '--no-default-browser-check',
+        url,
+      ]);
+      p.stdout.drain<void>();
+      p.stderr.drain<void>();
+      DiagLog.write('auth: Edge started, pid ${p.pid}');
+      return p;
+    } catch (e) {
+      DiagLog.write('auth: Edge failed to start: $e');
+      return null;
+    }
+  }
+
+  // Host and path only: query strings on the way back can carry auth codes.
+  static String logUrl(String? url) {
+    final u = url == null ? null : Uri.tryParse(url);
+    if (u == null || !u.hasScheme) return url ?? 'null';
+    final keys = u.queryParameters.keys.join(',');
+    return '${u.scheme}://${u.host}${u.path}${keys.isEmpty ? '' : ' ?$keys'}';
+  }
+
+  static bool isGoogleSignIn(String? url) {
+    final u = url == null ? null : Uri.tryParse(url);
+    return u != null && u.host.toLowerCase() == 'accounts.google.com';
+  }
+
   Future<String?> readOAuthToken() async {
+    if (_released) return null;
     final cookie =
         await _cookies.getCookie(url: soundCloudUrl, name: 'oauth_token');
     final value = cookie?.value?.toString();
@@ -108,6 +234,7 @@ class WebSession implements WebWriter {
   }
 
   Future<String?> readBotCookie() async {
+    if (_released) return null;
     final cookie =
         await _cookies.getCookie(url: soundCloudUrl, name: 'datadome');
     final value = cookie?.value?.toString();
@@ -189,6 +316,7 @@ try {
   }
 
   Future<InAppWebViewController> _open(WebUri url) async {
+    if (_released) throw StateError('profile is open in Edge');
     final current = _page;
     if (current != null && _pageUrl == url) return current;
     await _close();
@@ -234,6 +362,7 @@ try {
   }
 
   Future<void> clearCookies() async {
+    if (_released) return;
     await _close();
     try {
       await _cookies.deleteAllCookies();

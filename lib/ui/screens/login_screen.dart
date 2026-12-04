@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -132,27 +133,51 @@ class SignInWebView extends StatefulWidget {
   State<SignInWebView> createState() => _SignInWebViewState();
 }
 
+enum _Edge { none, starting, waiting, restoring }
+
 class _SignInWebViewState extends State<SignInWebView> {
   InAppWebViewController? _controller;
   Timer? _poll;
   bool _done = false;
   String? _error;
-  bool _googleBlocked = false;
+  String? _note;
+  _Edge _edge = _Edge.none;
+  Process? _edgeProcess;
+  int _run = 0;
+  int _view = 0;
 
   @override
   void initState() {
     super.initState();
+    _startPoll();
+  }
+
+  void _startPoll() {
+    _poll?.cancel();
     _poll = Timer.periodic(const Duration(seconds: 2), (_) => _checkToken());
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _run++;
+    final edge = _edgeProcess;
+    _edgeProcess = null;
+    if (_edge != _Edge.none) {
+      edge?.kill();
+      final web = widget.web;
+      unawaited(() async {
+        try {
+          await edge?.exitCode.timeout(const Duration(seconds: 10));
+        } catch (_) {}
+        await web.reattach();
+      }());
+    }
     super.dispose();
   }
 
   Future<void> _checkToken() async {
-    if (_done) return;
+    if (_done || _edge != _Edge.none) return;
     String? token;
     try {
       token = await widget.web.readOAuthToken();
@@ -164,55 +189,137 @@ class _SignInWebViewState extends State<SignInWebView> {
         token = WebSession.tokenFromDocumentCookie(cookie?.toString());
       } catch (_) {}
     }
-    if (token == null || _done || !mounted) return;
+    if (token == null || _done || _edge != _Edge.none || !mounted) return;
     _done = true;
     _poll?.cancel();
     await widget.onToken(token);
   }
 
-  Future<void> _checkGoogle(InAppWebViewController c, WebUri? url) async {
-    final u = url?.toString();
-    if (_googleBlocked || u == null || !u.contains('accounts.google.com')) return;
-    var blocked = WebSession.isGoogleEmbedBlock(u);
-    if (!blocked) {
-      try {
-        final text = await c.evaluateJavascript(
-            source: "document.body ? document.body.innerText.slice(0, 4000) : ''");
-        blocked = WebSession.isGoogleEmbedBlock(u, text?.toString());
-      } catch (_) {}
+  void _log(String event, String? url) =>
+      DiagLog.write('auth: $event ${WebSession.logUrl(url)}');
+
+  // Google refuses embedded browsers, so its sign-in runs in a real Edge window
+  // on the same profile; the session cookie is read back once Edge has closed.
+  Future<void> _toEdge(String url) async {
+    if (_edge != _Edge.none || _done || !mounted) return;
+    final run = ++_run;
+    _log('handing to Edge', url);
+    _poll?.cancel();
+    final ctl = _controller;
+    _controller = null;
+    try {
+      await ctl?.stopLoading();
+    } catch (_) {}
+    setState(() {
+      _edge = _Edge.starting;
+      _note = null;
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    final free = await widget.web.releaseForBrowser();
+    if (run != _run) return;
+    final p = free ? await widget.web.openInEdge(url) : null;
+    if (run != _run) {
+      p?.kill();
+      return;
     }
-    if (!blocked || !mounted) return;
-    DiagLog.write('sign-in: Google blocked the embedded browser');
-    setState(() => _googleBlocked = true);
+    if (p == null) {
+      await _restore(run,
+          note: free
+              ? 'Microsoft Edge could not be started for Google sign-in.'
+              : 'The sign-in profile is busy, so Edge could not open it.');
+      return;
+    }
+    _edgeProcess = p;
+    setState(() => _edge = _Edge.waiting);
+    final code = await p.exitCode;
+    DiagLog.write('auth: Edge exited, code $code');
+    if (run != _run || !mounted) return;
+    _edgeProcess = null;
+    setState(() => _edge = _Edge.restoring);
+    await widget.web.reattach();
+    if (run != _run || !mounted) return;
+    String? token;
+    try {
+      token = await widget.web.readOAuthToken();
+    } catch (_) {}
+    DiagLog.write('auth: token after Edge ${token == null ? 'missing' : 'found'}');
+    if (token != null) {
+      _done = true;
+      await widget.onToken(token);
+      return;
+    }
+    await _restore(run,
+        note: 'Sign-in in Edge did not finish. Try again or use another option.');
   }
 
-  void _backToSignIn() {
-    setState(() => _googleBlocked = false);
-    _controller?.loadUrl(urlRequest: URLRequest(url: WebSession.signInUrl));
+  Future<void> _restore(int run, {String? note}) async {
+    await widget.web.reattach();
+    if (run != _run || !mounted) return;
+    setState(() {
+      _edge = _Edge.none;
+      _note = note;
+      _view++;
+    });
+    _startPoll();
   }
 
-  Widget _googleMessage(AgColors c) => Container(
-        color: c.bg,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text("Google sign-in doesn't work inside apps",
-                textAlign: TextAlign.center,
-                style: AgType.ui(22, c.ink, weight: 600)),
-            const SizedBox(height: 10),
-            Text(
-              "On soundcloud.com use 'Forgot password' with your email to set a password, "
-              'then sign in here with email.',
-              textAlign: TextAlign.center,
-              style: AgType.ui(13, c.ink2),
-            ),
-            const SizedBox(height: 22),
-            PrimaryButton(label: 'Back', width: 120, onTap: _backToSignIn),
-          ],
+  Future<void> _cancelEdge() async {
+    if (_edge != _Edge.waiting) return;
+    final run = ++_run;
+    final p = _edgeProcess;
+    _edgeProcess = null;
+    DiagLog.write('auth: Cancel, closing Edge');
+    setState(() => _edge = _Edge.restoring);
+    p?.kill();
+    try {
+      await p?.exitCode.timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await _restore(run);
+  }
+
+  void _onCancel() {
+    switch (_edge) {
+      case _Edge.none:
+        widget.onCancel();
+      case _Edge.waiting:
+        unawaited(_cancelEdge());
+      case _Edge.starting:
+      case _Edge.restoring:
+        break;
+    }
+  }
+
+  Widget _edgeMessage(AgColors c) {
+    final (title, body) = switch (_edge) {
+      _Edge.waiting => (
+          'Finish signing in in Microsoft Edge',
+          'Google sign-in opened in a Microsoft Edge window. Sign in there, '
+              'then close that Edge window. scglow continues when it closes.',
         ),
-      );
+      _Edge.restoring => ('Finishing sign-in…', ''),
+      _ => ('Opening Microsoft Edge…', ''),
+    };
+    return Container(
+      color: c.bg,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(title,
+              textAlign: TextAlign.center,
+              style: AgType.ui(22, c.ink, weight: 600)),
+          if (body.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(body, textAlign: TextAlign.center, style: AgType.ui(13, c.ink2)),
+            const SizedBox(height: 6),
+            Text('Cancel closes that window and returns to the SoundCloud sign-in here.',
+                textAlign: TextAlign.center, style: AgType.ui(12, c.muted)),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -229,14 +336,26 @@ class _SignInWebViewState extends State<SignInWebView> {
           child: Row(
             children: [
               Text('Sign in with SoundCloud', style: AgType.ui(13, c.ink2, weight: 500)),
-              const Spacer(),
+              const SizedBox(width: 16),
+              if (_note != null && _edge == _Edge.none)
+                Expanded(
+                  child: Text(_note!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AgType.ui(12, c.muted)),
+                )
+              else
+                const Spacer(),
+              const SizedBox(width: 12),
               SecondaryButton(
-                  label: 'Cancel', height: 28, fontSize: 12, onTap: widget.onCancel),
+                  label: 'Cancel', height: 28, fontSize: 12, onTap: _onCancel),
             ],
           ),
         ),
         Expanded(
-          child: _error != null
+          child: _edge != _Edge.none
+              ? _edgeMessage(c)
+              : _error != null
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -253,29 +372,45 @@ class _SignInWebViewState extends State<SignInWebView> {
                     ],
                   ),
                 )
-              : Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    InAppWebView(
-                      webViewEnvironment: widget.web.environment,
-                      initialUrlRequest: URLRequest(url: WebSession.signInUrl),
-                      onWebViewCreated: (ctl) => _controller = ctl,
-                      onLoadStop: (ctl, url) {
-                        _checkToken();
-                        _checkGoogle(ctl, url);
-                      },
-                      onUpdateVisitedHistory: (ctl, url, _) {
-                        _checkToken();
-                        _checkGoogle(ctl, url);
-                      },
-                      onReceivedError: (_, request, error) {
-                        if (request.isForMainFrame == true && mounted) {
-                          setState(() => _error = 'Could not open SoundCloud.');
-                        }
-                      },
-                    ),
-                    if (_googleBlocked) _googleMessage(c),
-                  ],
+              : InAppWebView(
+                  key: ValueKey('sign-in-$_view'),
+                  webViewEnvironment: widget.web.environment,
+                  initialUrlRequest: URLRequest(url: WebSession.signInUrl),
+                  onWebViewCreated: (ctl) => _controller = ctl,
+                  onLoadStart: (ctl, url) {
+                    final u = url?.toString();
+                    _log('loadStart', u);
+                    if (WebSession.isGoogleSignIn(u)) unawaited(_toEdge(u!));
+                  },
+                  onLoadStop: (ctl, url) {
+                    _log('loadStop', url?.toString());
+                    _checkToken();
+                  },
+                  onUpdateVisitedHistory: (ctl, url, _) {
+                    final u = url?.toString();
+                    _log('visited', u);
+                    if (WebSession.isGoogleSignIn(u)) {
+                      unawaited(_toEdge(u!));
+                    } else {
+                      _checkToken();
+                    }
+                  },
+                  onCreateWindow: (ctl, action) async {
+                    final u = action.request.url?.toString();
+                    _log('createWindow', u);
+                    if (!WebSession.isGoogleSignIn(u)) return false;
+                    unawaited(_toEdge(u!));
+                    return true;
+                  },
+                  onReceivedError: (_, request, error) {
+                    DiagLog.write('auth: error ${WebSession.logUrl(request.url.toString())} '
+                        'main=${request.isForMainFrame} ${error.type} ${error.description}');
+                    if (request.isForMainFrame == true &&
+                        _edge == _Edge.none &&
+                        mounted) {
+                      setState(() => _error = 'Could not open SoundCloud.');
+                    }
+                  },
                 ),
         ),
       ],
