@@ -134,9 +134,14 @@ class _TrackPanelViewState extends State<TrackPanelView> {
     final narrow = widget.narrow;
     final pad = narrow ? 20.0 : 24.0;
     final radius = BorderRadius.circular(Dp.rPanelSide);
+    // On the light main screen the resting cover blur would show through the
+    // translucent glass, so that panel gets the same tone, opaque.
+    final fill = c.isNight || widget.inFocus
+        ? c.cardGlass
+        : Color.alphaBlend(c.cardGlass, c.washBase);
     final body = Container(
         decoration: BoxDecoration(
-          color: c.cardGlass,
+          color: fill,
           borderRadius: radius,
           border: Border.all(color: c.rim),
         ),

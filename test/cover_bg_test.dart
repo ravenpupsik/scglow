@@ -609,7 +609,11 @@ void main() {
           find.descendant(of: panel, matching: find.byType(Container)).first,
         );
         final deco = box.decoration! as BoxDecoration;
-        expect(deco.color, AgColors.light.cardGlass);
+        expect(
+          deco.color,
+          Color.alphaBlend(AgColors.light.cardGlass, AgColors.light.washBase),
+        );
+        expect(deco.color!.a, 1.0);
         expect(deco.boxShadow, isNull);
         expect((deco.border! as Border).top.color, AgColors.light.rim);
         expect(
