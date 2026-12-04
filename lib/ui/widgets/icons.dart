@@ -179,8 +179,21 @@ class AgIconPainter extends CustomPainter {
       case AgGlyph.show:
         canvas.drawRect(Rect.fromLTRB(s * .26, s * .26, s * .74, s * .74), stroke(1.2));
         canvas.drawRect(Rect.fromLTRB(s * .26, s * .26, s * .74, s * .42), fill);
-      case AgGlyph.refresh:
       case AgGlyph.repost:
+        const deg = math.pi / 180;
+        final c = p(.50, .50);
+        final r = s * .32;
+        for (final start in const [200.0, 20.0]) {
+          const sweep = 110.0;
+          canvas.drawArc(Rect.fromCircle(center: c, radius: r), start * deg,
+              sweep * deg, false, stroke(1.3));
+          final e = (start + sweep) * deg;
+          final end = c + Offset(math.cos(e), math.sin(e)) * r;
+          final ahead = Offset(-math.sin(e), math.cos(e)) * (s * .30);
+          final half = Offset(math.cos(e), math.sin(e)) * (s * .21);
+          poly([end + ahead, end + half, end - half]);
+        }
+      case AgGlyph.refresh:
         const deg = math.pi / 180;
         canvas.drawArc(
             Rect.fromCenter(center: p(.50, .50), width: s * .56, height: s * .56),
