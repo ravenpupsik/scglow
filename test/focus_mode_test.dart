@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -31,10 +32,12 @@ double _barOpacity(WidgetTester tester) {
   return tester.widget<Opacity>(op.first).opacity;
 }
 
+// The sharp art is the last child of the cover's stack, under an Opacity.
 double _sharpOpacity(WidgetTester tester) {
-  final op = find.ancestor(of: _sharp, matching: find.byType(Opacity));
-  if (op.evaluate().isEmpty) return 0;
-  return tester.widget<Opacity>(op.first).opacity;
+  final stack = find.descendant(of: _sharp, matching: find.byType(Stack));
+  if (stack.evaluate().isEmpty) return 0;
+  final art = tester.widget<Stack>(stack.first).children.last;
+  return art is Opacity ? art.opacity : 1;
 }
 
 Future<pv.Harness> _boot(WidgetTester tester, {Size size = const Size(1920, 1080)}) async {
@@ -126,12 +129,16 @@ void main() {
     final openSide = tester.getRect(_sharp).width;
     await tester.tap(_cover);
     await tester.pump();
+    expect(h.services.focus.isOn, isTrue, reason: 'the capsule thumbnail never exits Focus');
+    await tester.tap(_sharp);
+    await tester.pump();
     expect(h.services.focus.isOn, isFalse);
     await tester.pump(const Duration(milliseconds: 100));
+    final restSide = CoverBackground.coverRect(const Size(1920, 1080)).width;
     expect(
       tester.getRect(_sharp).width,
-      inExclusiveRange(FocusGeo.thumb, openSide),
-      reason: 'the exit flies the cover back',
+      inExclusiveRange(math.min(restSide, openSide), math.max(restSide, openSide)),
+      reason: 'the exit moves the cover back to the resting blur',
     );
     await tester.pump(FocusGeo.exit);
     await tester.pump();
@@ -152,7 +159,7 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.tap(_cover);
       await tester.pump(Duration(milliseconds: i.isEven ? 120 : 420));
-      await tester.tap(_cover);
+      await tester.tap(_sharp);
       await tester.pump(Duration(milliseconds: i.isEven ? 90 : 420));
     }
     await tester.pump(FocusGeo.glow);
@@ -267,11 +274,11 @@ void main() {
     expect(empty.cover.top, closeTo(size.height - empty.capsule.bottom, 0.5));
     final queue = FocusLayout.of(size, panelT: 1);
     expect(queue.panel.width, 756);
-    expect(queue.panel.left, 1148);
-    expect(queue.leftWidth, 1132);
+    expect(queue.panel.left, 1124);
+    expect(queue.leftWidth, 1108);
     expect(queue.overlay, isFalse);
-    expect(queue.cover.center.dx, closeTo(566, 0.5));
-    expect(queue.capsule.center.dx, closeTo(566, 0.5));
+    expect(queue.cover.center.dx, closeTo(554, 0.5));
+    expect(queue.capsule.center.dx, closeTo(554, 0.5));
     expect(FocusGeo.panelWidth(1400), 756);
     expect(FocusGeo.panelWidth(1399), 420);
     expect(FocusGeo.capsuleWidth(800), 720);
@@ -296,8 +303,8 @@ void main() {
       expect(bar.top - rect.bottom, closeTo(FocusGeo.gap, 0.5), reason: 'fixed 56 dp gap, $size');
       expect(
         rect.top,
-        closeTo(size.height - bar.bottom, 0.5),
-        reason: 'equal air above the cover and under the bar, $size',
+        closeTo(size.height - bar.bottom - FocusGeo.focusStats, 0.5),
+        reason: 'the group centres with the 20 dp reserve under the 76 dp bar, $size',
       );
       expect(bar.bottom, lessThanOrEqualTo(size.height - 24 + 0.5), reason: 'the bar always fits');
       expect(bar.width, closeTo(lay.capWidth, 0.01));

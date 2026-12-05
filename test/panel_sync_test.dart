@@ -211,8 +211,11 @@ void main() {
     await pv.settle(tester);
     expect(h.services.focus.isOn, isTrue);
     expect(h.services.panel.isOpen, isFalse);
-    expect(rim(), isNull, reason: 'the thumbnail is hidden; the hero is the cover');
+    expect(rim(), isNotNull, reason: 'the rim marks focus');
     await tester.tap(cover);
+    await pv.settle(tester);
+    expect(h.services.focus.isOn, isTrue, reason: 'the capsule thumbnail never exits Focus');
+    await tester.tap(find.byKey(const ValueKey('focus-cover')));
     await pv.settle(tester);
     expect(h.services.focus.isOn, isFalse);
     expect(rim(), isNull);

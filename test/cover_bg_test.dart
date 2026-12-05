@@ -55,7 +55,7 @@ Finder washes() =>
 
 Finder spots() => find.descendant(
   of: find.descendant(
-    of: find.byType(CoverBackground),
+    of: find.byType(CoverBlur),
     matching: find.byType(ColorFiltered),
   ),
   matching: find.byType(RawImage),
@@ -347,7 +347,7 @@ void main() {
       expect(spots(), findsOneWidget);
       final square = tester.getRect(
         find.descendant(
-          of: find.byType(CoverBackground),
+          of: find.byType(CoverBlur),
           matching: find.byType(ColorFiltered),
         ),
       );
@@ -383,7 +383,8 @@ void main() {
                   )
                   .decoration!
               as BoxDecoration;
-      expect(deco.color!.a, closeTo(0.55, 0.01));
+      expect(deco.color!.a, closeTo(AgColors.night.listGlass.a, 0.01));
+      expect(deco.color!.a, closeTo(0.30, 0.01));
       expect(
         find.descendant(
           of: find.byType(GroupCard),
@@ -580,7 +581,7 @@ void main() {
           .map((p) => p.painter)
           .where((p) => p.runtimeType.toString() == '_SplitCardPainter')
           .single;
-      expect((split as dynamic).fill, AgColors.night.cardGlass);
+      expect((split as dynamic).fill, AgColors.night.listGlass);
       final now = tester.widget<Container>(
         find
             .descendant(
@@ -591,7 +592,7 @@ void main() {
       );
       expect(
         (now.decoration! as BoxDecoration).color,
-        AgColors.night.cardGlass,
+        AgColors.night.listGlass,
       );
     });
 
