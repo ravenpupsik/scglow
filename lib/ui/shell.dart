@@ -737,6 +737,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                               radius: coverRadius,
                               glowOpacity: glowT,
                               sharp: heroT,
+                              sides: inFocus && !shown && lay.sidesFit ? 1 : 0,
                               blur: reduce ? null : CoverBlur(scene: scene),
                               onTap: app.focus.toggle,
                             ),
@@ -763,7 +764,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                     child: FocusSide(
                                       player: app.player,
                                       previous: left,
-                                      opacity: heroT,
                                     ),
                                   ),
                               ]

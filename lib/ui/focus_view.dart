@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../app/app_services.dart';
 import '../core/models.dart';
 import '../player/player_controller.dart';
 import 'cover_scene.dart';
@@ -55,7 +56,11 @@ abstract final class FocusGeo {
   static const panelOpen = Duration(milliseconds: 280);
   static const panelClose = Duration(milliseconds: 240);
   static const reduced = Duration(milliseconds: 150);
-  static const swap = Duration(milliseconds: 600);
+  // Track switch: the stack slides, the capsule text follows.
+  static const swap = Duration(milliseconds: 400);
+  static const swapCurve = Curves.easeOutCubic;
+  static const textSwap = Duration(milliseconds: 200);
+  static const textShift = 10.0;
 
   static const brandInterval = Interval(0 / 540, 220 / 540, curve: Curves.easeInCubic);
   static const tabsInterval = Interval(30 / 540, 250 / 540, curve: Curves.easeInCubic);
@@ -265,10 +270,41 @@ class FocusChrome extends StatelessWidget {
   }
 }
 
-// Always follows the player's current track, not the one Focus opened with.
-// The sharp cover switches over 600 ms (an AnimatedSwitcher keyed by track id)
-// with a soft glow of its own colours under it. [sharp] cross-fades the cached
-// main-screen blur into the sharp cover; the shadow comes in with it.
+class _Spec {
+  const _Spec(this.id, this.url, this.low, this.raw);
+
+  final int id;
+  final String? url;
+  final String? low;
+  final String? raw;
+
+  String get key => '$id|$url';
+}
+
+// One cover of the stack. [slot] is -1 for the previous track, 0 for the
+// current one and 1 for the next; the card moves between slots and its look
+// (scale, dim, alpha) follows from the distance to the centre.
+class _Card {
+  _Card(this.uid, this.spec, double slot, {double alpha = 1})
+      : fromSlot = slot,
+        toSlot = slot,
+        fromAlpha = alpha,
+        toAlpha = 1;
+
+  final int uid;
+  _Spec spec;
+  double fromSlot, toSlot, fromAlpha, toAlpha;
+  Widget? art;
+  String? artKey;
+
+  bool get leaving => toAlpha == 0;
+}
+
+// Always follows the player's own queue, not the track Focus opened with.
+// The previous, current and next covers form a stack: on a change each card
+// glides to its new slot from wherever it is, so a new click redirects it
+// instead of queueing. [sharp] cross-fades the cached main-screen blur into
+// the sharp stack; the shadow comes in with it.
 class FocusCover extends StatefulWidget {
   const FocusCover({
     super.key,
@@ -277,6 +313,7 @@ class FocusCover extends StatefulWidget {
     this.radius = FocusGeo.radius,
     this.glowOpacity = 1,
     this.sharp = 1,
+    this.sides = 1,
     this.blur,
     this.onTap,
   });
@@ -286,6 +323,8 @@ class FocusCover extends StatefulWidget {
   final double radius;
   final double glowOpacity;
   final double sharp;
+  // 0 hides the previous and next covers (panel open or no room).
+  final double sides;
   final Widget? blur;
   final VoidCallback? onTap;
 
@@ -293,9 +332,20 @@ class FocusCover extends StatefulWidget {
   State<FocusCover> createState() => _FocusCoverState();
 }
 
-class _FocusCoverState extends State<FocusCover> {
-  String? _shownKey, _shownUrl, _shownLow, _shownArt;
-  String? _want;
+class _FocusCoverState extends State<FocusCover> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl =
+      AnimationController(vsync: this, duration: FocusGeo.swap)
+        ..addStatusListener(_onStatus);
+  final List<_Card> _cards = [];
+  String? _shownArt;
+  String? _wantKey;
+  String? _curKey;
+  int? _curId;
+  int _dir = 0;
+  int _uid = 0;
+  AppServices? _app;
+
+  bool get _reduced => _app?.reduceMotion.value ?? false;
 
   @override
   void initState() {
@@ -306,6 +356,7 @@ class _FocusCoverState extends State<FocusCover> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _app = AppScope.of(context);
     _sync(building: true);
   }
 
@@ -322,54 +373,206 @@ class _FocusCoverState extends State<FocusCover> {
   @override
   void dispose() {
     widget.player.removeListener(_sync);
+    _ctl.dispose();
     super.dispose();
   }
 
-  void _sync({bool building = false}) {
-    final t = widget.player.current;
-    final raw = t?.artworkUrl;
+  double get _e => _ctl.isAnimating ? FocusGeo.swapCurve.transform(_ctl.value) : 1.0;
+
+  void _onStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _cards.removeWhere((c) => c.leaving);
+    for (final c in _cards) {
+      c.fromSlot = c.toSlot;
+      c.fromAlpha = c.toAlpha;
+    }
+    if (mounted) setState(() {});
+  }
+
+  _Spec? _specOf(Track? t) {
+    if (t == null) return null;
     final url = FocusGeo.artUrlOf(t);
-    final low = FocusGeo.lowUrlOf(t);
-    final key = t == null ? null : '${t.id}|$url';
-    if (key == _want) return;
-    _want = key;
-    if (url == null || low == null) {
-      _shownKey = key;
-      _shownUrl = null;
-      _shownLow = null;
-      _shownArt = raw;
-      if (!building && mounted) setState(() {});
+    return _Spec(t.id, url, url == null ? null : FocusGeo.lowUrlOf(t), t.artworkUrl);
+  }
+
+  void _sync({bool building = false}) {
+    final q = widget.player.queue;
+    final items = q.items;
+    final cur = _specOf(widget.player.current);
+    final pi = q.previousIndex();
+    final ni = q.nextIndex();
+    final prev = cur == null || pi == null ? null : _specOf(items[pi]);
+    final next = cur == null || ni == null ? null : _specOf(items[ni]);
+    final key = '${prev?.key}/${cur?.key}/${next?.key}';
+    if (key == _wantKey) return;
+    _wantKey = key;
+    final curChanged = cur?.key != _curKey;
+    final sameTrack = cur != null && cur.id == _curId;
+    var move = sameTrack ? TrackMove.fade : widget.player.lastMove;
+    if (_reduced) move = TrackMove.fade;
+
+    void commit() {
+      _curKey = cur?.key;
+      _curId = cur?.id;
+      _shownArt = cur?.raw;
+      if (building || !mounted) {
+        _settle(prev, cur, next);
+      } else {
+        _retarget(prev, cur, next, move);
+        setState(() {});
+      }
+    }
+
+    final low = cur?.low;
+    if (building || !curChanged || low == null) {
+      commit();
       return;
     }
     precacheImage(FocusGeo.provider(low), context, onError: (_, _) {}).then((_) {
-      if (mounted && _want == key) {
-        setState(() {
-          _shownKey = key;
-          _shownUrl = url;
-          _shownLow = low;
-          _shownArt = raw;
-        });
-      }
+      if (mounted && _wantKey == key) commit();
     });
+  }
+
+  void _settle(_Spec? prev, _Spec? cur, _Spec? next) {
+    _ctl.stop();
+    _cards.clear();
+    for (final (slot, spec) in [(-1.0, prev), (1.0, next), (0.0, cur)]) {
+      if (spec != null) _cards.add(_Card(_uid++, spec, slot));
+    }
+  }
+
+  void _retarget(_Spec? prev, _Spec? cur, _Spec? next, TrackMove move) {
+    final e = _e;
+    for (final c in _cards) {
+      c.fromSlot = c.fromSlot + (c.toSlot - c.fromSlot) * e;
+      c.fromAlpha = c.fromAlpha + (c.toAlpha - c.fromAlpha) * e;
+    }
+    final targets = move == TrackMove.backward
+        ? [(0.0, cur), (-1.0, prev), (1.0, next)]
+        : [(0.0, cur), (1.0, next), (-1.0, prev)];
+    final used = <_Card>{};
+    for (final (slot, spec) in targets) {
+      if (spec == null) continue;
+      _Card? hit;
+      var best = double.infinity;
+      for (final c in _cards) {
+        if (used.contains(c) || c.leaving || c.spec.id != spec.id) continue;
+        if (move == TrackMove.fade && (c.toSlot - slot).abs() > 0.01) continue;
+        final d = (c.fromSlot - slot).abs();
+        if (d < best) {
+          best = d;
+          hit = c;
+        }
+      }
+      if (hit == null) {
+        hit = _Card(_uid++, spec, slot, alpha: 0);
+        _cards.add(hit);
+      } else {
+        hit.spec = spec;
+      }
+      hit.toSlot = slot;
+      hit.toAlpha = 1;
+      used.add(hit);
+    }
+    for (final c in _cards) {
+      if (used.contains(c)) continue;
+      c.toSlot = c.fromSlot;
+      c.toAlpha = 0;
+    }
+    _dir = switch (move) {
+      TrackMove.forward => 1,
+      TrackMove.backward => -1,
+      TrackMove.fade => 0,
+    };
+    _ctl.duration = _reduced ? FocusGeo.reduced : FocusGeo.swap;
+    _ctl.forward(from: 0);
+  }
+
+  Widget _artOf(_Card c, double s) {
+    final key = '${c.spec.key}|$s';
+    if (c.art != null && c.artKey == key) return c.art!;
+    c.artKey = key;
+    final spec = c.spec;
+    return c.art = RepaintBoundary(
+      child: SizedBox.square(
+        dimension: s,
+        child: spec.url == null
+            ? ArtPlaceholder(size: s, radius: 0)
+            : _CardArt(url: spec.url!, low: spec.low, side: s),
+      ),
+    );
+  }
+
+  Widget _cardAt(_Card c, double s, double e) {
+    final p = c.fromSlot + (c.toSlot - c.fromSlot) * e;
+    var a = c.fromAlpha + (c.toAlpha - c.fromAlpha) * e;
+    if (c.leaving && p.abs() < 0.5) a = e < 1 ? 1 : 0;
+    final ap = p.abs().clamp(0.0, 1.0);
+    final scale = 1 - (1 - FocusGeo.sideScale) * ap;
+    final offset = s / 2 + FocusGeo.sideStrip - s * FocusGeo.sideScale / 2;
+    final visible = a *
+        (1 - (1 - FocusGeo.sideAlpha) * ap) *
+        (1 + (widget.sides.clamp(0.0, 1.0) - 1) * ap);
+    final radius = (widget.radius + (FocusGeo.radius - widget.radius) * ap) / scale;
+    return Positioned.fill(
+      key: ValueKey(c.uid),
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: visible.clamp(0.0, 1.0),
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..translateByDouble(p.sign * ap * offset, ap * FocusGeo.sideDrop, 0, 1)
+              ..scaleByDouble(scale, scale, 1, 1),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _artOf(c, s),
+                  if (ap > 0)
+                    Opacity(
+                      opacity: ap,
+                      child: const ColoredBox(color: FocusGeo.sideDim),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stack(double s) {
+    return AnimatedBuilder(
+      animation: _ctl,
+      builder: (context, _) {
+        final e = _e;
+        final order = [..._cards]..sort((a, b) {
+            double pos(_Card c) =>
+                (c.fromSlot + (c.toSlot - c.fromSlot) * e).abs();
+            final byDistance = pos(b).compareTo(pos(a));
+            if (byDistance != 0) return byDistance;
+            return (b.leaving ? 1 : 0).compareTo(a.leaving ? 1 : 0);
+          });
+        return Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: [for (final c in order) _cardAt(c, s, e)],
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.side;
     final r = widget.radius;
-    final url = _shownUrl;
     final scene = CoverSceneScope.maybeOf(context);
-    Widget art = AnimatedSwitcher(
-      duration: FocusGeo.swap,
-      switchInCurve: Curves.linear,
-      switchOutCurve: const Threshold(0),
-      child: url == null
-          ? ArtPlaceholder(key: ValueKey('focus-placeholder|$_shownKey'), size: s, radius: r)
-          : _SharpCover(key: ValueKey(_shownKey), url: url, low: _shownLow, side: s, radius: r),
-    );
     final t = widget.sharp.clamp(0.0, 1.0);
     final blur = widget.blur;
-    art = DecoratedBox(
+    Widget art = DecoratedBox(
       key: const ValueKey('focus-cover'),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(r),
@@ -384,10 +587,11 @@ class _FocusCoverState extends State<FocusCover> {
       child: SizedBox.square(
         dimension: s,
         child: Stack(
+          clipBehavior: Clip.none,
           fit: StackFit.expand,
           children: [
             if (blur != null && t < 1) Opacity(opacity: 1 - t, child: blur),
-            Opacity(opacity: t, child: art),
+            Opacity(opacity: t, child: _stack(s)),
           ],
         ),
       ),
@@ -400,7 +604,14 @@ class _FocusCoverState extends State<FocusCover> {
         clipBehavior: Clip.none,
         children: [
           if (scene != null)
-            _Halo(art: scene.art, pulse: scene.pulse, side: s, url: _shownArt, opacity: widget.glowOpacity),
+            _Halo(
+              art: scene.art,
+              pulse: scene.pulse,
+              side: s,
+              url: _shownArt,
+              opacity: widget.glowOpacity,
+              dir: _dir,
+            ),
           art,
         ],
       ),
@@ -408,55 +619,44 @@ class _FocusCoverState extends State<FocusCover> {
   }
 }
 
-class _SharpCover extends StatelessWidget {
-  const _SharpCover({
-    super.key,
-    required this.url,
-    required this.low,
-    required this.side,
-    required this.radius,
-  });
+class _CardArt extends StatelessWidget {
+  const _CardArt({required this.url, required this.low, required this.side});
 
   final String url;
   final String? low;
   final double side;
-  final double radius;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: SizedBox.square(
-        dimension: side,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (low != null)
-              Image(
-                image: FocusGeo.provider(low!),
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (context, _, _) => const SizedBox.shrink(),
-              ),
-            Image(
-              key: ValueKey('focus-image|$url'),
-              image: FocusGeo.provider(url),
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-              frameBuilder: (context, child, frame, sync) => AnimatedOpacity(
-                opacity: sync || frame != null ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: child,
-              ),
-              errorBuilder: (context, _, _) => ArtPlaceholder(size: side, radius: radius),
-            ),
-          ],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (low != null)
+          Image(
+            image: FocusGeo.provider(low!),
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (context, _, _) => const SizedBox.shrink(),
+          ),
+        Image(
+          key: ValueKey('focus-image|$url'),
+          image: FocusGeo.provider(url),
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          frameBuilder: (context, child, frame, sync) => AnimatedOpacity(
+            opacity: sync || frame != null ? 1 : 0,
+            duration: const Duration(milliseconds: 250),
+            child: child,
+          ),
+          errorBuilder: (context, _, _) => ArtPlaceholder(size: side, radius: 0),
         ),
-      ),
+      ],
     );
   }
 }
 
+// The glow of the current cover. A new glow grows in at the centre while the
+// old one fades out and leaves with its cover; both are already rendered images.
 class _Halo extends StatelessWidget {
   const _Halo({
     required this.art,
@@ -464,6 +664,7 @@ class _Halo extends StatelessWidget {
     required this.side,
     required this.url,
     required this.opacity,
+    required this.dir,
   });
 
   final ValueListenable<CoverArt?> art;
@@ -471,10 +672,12 @@ class _Halo extends StatelessWidget {
   final double side;
   final String? url;
   final double opacity;
+  final int dir;
 
   @override
   Widget build(BuildContext context) {
     final d = side * FocusGeo.halo;
+    final shift = side / 2 + FocusGeo.sideStrip - side * FocusGeo.sideScale / 2;
     return Positioned(
       key: const ValueKey('focus-halo'),
       left: (side - d) / 2,
@@ -486,16 +689,43 @@ class _Halo extends StatelessWidget {
           valueListenable: art,
           builder: (context, a, _) {
             final glow = a != null && a.url == url ? a.glow : null;
+            final nowKey = glow == null ? const ValueKey('halo-none') : ValueKey('halo|${a!.url}');
             Widget image = AnimatedSwitcher(
               duration: FocusGeo.swap,
-              switchInCurve: Curves.linear,
-              switchOutCurve: const Threshold(0),
+              switchInCurve: FocusGeo.swapCurve,
+              switchOutCurve: FocusGeo.swapCurve,
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.center,
+                children: [...previous, ?current],
+              ),
+              transitionBuilder: (child, anim) {
+                final incoming = child.key == nowKey;
+                return AnimatedBuilder(
+                  animation: anim,
+                  builder: (context, child) {
+                    final v = anim.value;
+                    final grow = FocusGeo.sideScale + (1 - FocusGeo.sideScale) * v;
+                    final dx = incoming ? 0.0 : -dir * shift * (1 - v);
+                    return Opacity(
+                      opacity: v.clamp(0.0, 1.0),
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..translateByDouble(dx, 0, 0, 1)
+                          ..scaleByDouble(grow, grow, 1, 1),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: child,
+                );
+              },
               child: glow == null
                   ? const SizedBox.shrink(key: ValueKey('halo-none'))
                   : Opacity(
+                      key: nowKey,
                       opacity: opacity,
                       child: RawImage(
-                        key: ValueKey('halo|${a!.url}'),
                         image: glow,
                         width: d,
                         height: d,
@@ -516,19 +746,17 @@ class _Halo extends StatelessWidget {
   }
 }
 
-// A previous or next track behind the cover: always sharp, α 0.85 with a
-// 20% black dim, no glow and no caption. A click plays it; Focus stays.
+// The hit area of the previous or next cover; the stack draws it. A click
+// plays that track; Focus stays.
 class FocusSide extends StatelessWidget {
   const FocusSide({
     super.key,
     required this.player,
     required this.previous,
-    required this.opacity,
   });
 
   final PlayerController player;
   final bool previous;
-  final double opacity;
 
   @override
   Widget build(BuildContext context) {
@@ -537,46 +765,13 @@ class FocusSide extends StatelessWidget {
       builder: (context, _) {
         final q = player.queue;
         final i = previous ? q.previousIndex() : q.nextIndex();
-        final items = q.items;
-        final t = i == null || i == q.index || i >= items.length ? null : items[i];
-        final url = FocusGeo.artUrlOf(t);
-        Widget card = url == null
-            ? const SizedBox.shrink(key: ValueKey('side-none'))
-            : MouseRegion(
-                key: ValueKey('side|${t!.id}|$url'),
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => player.playAt(i!),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(FocusGeo.radius),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image(
-                          image: FocusGeo.provider(url),
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          errorBuilder: (context, _, _) => const SizedBox.shrink(),
-                        ),
-                        const ColoredBox(color: FocusGeo.sideDim),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-        card = AnimatedSwitcher(
-          duration: FocusGeo.swap,
-          switchInCurve: Curves.linear,
-          switchOutCurve: const Threshold(0),
-          layoutBuilder: (current, previous) => Stack(
-            fit: StackFit.expand,
-            children: [...previous, ?current],
+        if (i == null || i >= q.items.length) return const SizedBox.shrink();
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => player.playAt(i),
           ),
-          child: card,
-        );
-        return RepaintBoundary(
-          child: Opacity(opacity: FocusGeo.sideAlpha * opacity.clamp(0.0, 1.0), child: card),
         );
       },
     );

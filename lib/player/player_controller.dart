@@ -11,6 +11,11 @@ import 'audio_backend.dart';
 import 'media_controls.dart';
 import 'play_queue.dart';
 
+// How the current track changed, for the Focus stack and capsule animations.
+enum TrackMove { forward, backward, fade }
+
+enum _Via { jump, next, previous, replace }
+
 class PlayerController extends ChangeNotifier {
   PlayerController({
     required AudioBackend backend,
@@ -103,6 +108,27 @@ class PlayerController extends ChangeNotifier {
 
   Track? get current => queue.current;
 
+  // Set together with the change of the current track, before listeners run.
+  TrackMove lastMove = TrackMove.fade;
+
+  void _noteMove(int index, _Via via) {
+    final cur = queue.current;
+    final items = queue.items;
+    if (cur == null || index < 0 || index >= items.length || items[index].id == cur.id) {
+      return;
+    }
+    lastMove = switch (via) {
+      _Via.next => TrackMove.forward,
+      _Via.previous => TrackMove.backward,
+      _Via.replace => TrackMove.fade,
+      _Via.jump => index == queue.nextIndex()
+          ? TrackMove.forward
+          : index == queue.previousIndex()
+              ? TrackMove.backward
+              : TrackMove.fade,
+    };
+  }
+
   // Swap in a fuller track object without restarting playback.
   void adopt(Track track) {
     if (!queue.replace(track)) return;
@@ -140,19 +166,21 @@ class PlayerController extends ChangeNotifier {
     if (startTrack == null && shuffle == true) {
       i = DateTime.now().microsecondsSinceEpoch % playable.length;
     }
+    lastMove = TrackMove.fade;
     queue.setTracks(playable, start: i, shuffle: shuffle);
     _saveSoon();
     await _playIndex(queue.index);
   }
 
   Future<void> _playIndex(int index,
-      {Duration? startAt, bool retry = false}) async {
+      {Duration? startAt, bool retry = false, _Via via = _Via.jump}) async {
     final request = ++_request;
     if (!retry) {
       _retried = false;
       _keepAt = Duration.zero;
     }
     if (startAt == null && !retry) _setResume(null, null);
+    if (!retry) _noteMove(index, via);
     queue.jumpTo(index);
     for (var guard = 0; guard < 500; guard++) {
       final track = queue.current;
@@ -279,7 +307,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> next() async {
     final i = queue.nextIndex();
-    if (i != null) await _playIndex(i);
+    if (i != null) await _playIndex(i, via: _Via.next);
   }
 
   Future<void> previous() async {
@@ -291,7 +319,7 @@ class PlayerController extends ChangeNotifier {
     if (i == null) {
       await seek(Duration.zero);
     } else {
-      await _playIndex(i);
+      await _playIndex(i, via: _Via.previous);
     }
   }
 
@@ -413,7 +441,7 @@ class PlayerController extends ChangeNotifier {
       await _backend.play();
       return;
     }
-    await _playIndex(i);
+    await _playIndex(i, via: _Via.next);
   }
 
   void _stopAtEnd() {
