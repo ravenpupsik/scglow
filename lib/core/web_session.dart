@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'diag_log.dart';
 import 'sc_api.dart';
+import 'window_close.dart';
 
 class WebToken {
   const WebToken(this.value, {this.expires});
@@ -88,7 +89,8 @@ class WebSession implements WebWriter {
   }
 
   // Process ids of msedge.exe started with this profile folder, nothing else.
-  // Null when the process list could not be read.
+  // Null when the process list could not be read. Used only when closing the
+  // window; waiting never spawns a process.
   Future<List<int>?> profileEdgePids() async {
     final dir = browserProfileDir;
     if (dir == null || !Platform.isWindows) return const [];
@@ -98,7 +100,14 @@ class WebSession implements WebWriter {
     try {
       final r = await Process.run(
         'powershell.exe',
-        const ['-NoProfile', '-NonInteractive', '-Command', script],
+        const [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          script,
+        ],
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
       ).timeout(const Duration(seconds: 20));
@@ -122,14 +131,11 @@ class WebSession implements WebWriter {
     }
   }
 
-  // The profile is in use while its lockfile exists or an Edge started on it
-  // is alive. The lockfile is only ever read, never deleted.
+  // The profile is in use while its lockfile exists. The lockfile is only ever
+  // read, never deleted.
   Future<bool> profileInUse() async {
     final lock = _lockFile;
-    if (lock == null) return true;
-    if (await lock.exists()) return true;
-    final pids = await profileEdgePids();
-    return pids != null && pids.isNotEmpty;
+    return lock == null || await lock.exists();
   }
 
   Future<bool> waitProfileFree([Duration limit = const Duration(seconds: 15)]) async {
@@ -141,7 +147,7 @@ class WebSession implements WebWriter {
     return true;
   }
 
-  // After launching Edge: true once the profile shows signs of an owner.
+  // After launching Edge: true once the lockfile shows that a browser owns the profile.
   Future<bool> waitProfileOwned(Duration grace) async {
     final until = DateTime.now().add(grace);
     while (!await profileInUse()) {
@@ -151,26 +157,46 @@ class WebSession implements WebWriter {
     return true;
   }
 
-  // Returns once nothing owns the profile any more, or when stop() says so.
+  // Returns once the lockfile is gone, or when stop() says so.
   Future<void> waitProfileClosed(bool Function() stop) async {
     while (!stop() && await profileInUse()) {
       await Future<void>.delayed(const Duration(seconds: 1));
     }
   }
 
-  // Ends the Edge processes started on this profile folder and no others.
-  Future<void> closeProfileEdge() async {
-    final until = DateTime.now().add(const Duration(seconds: 10));
-    while (true) {
-      final pids = await profileEdgePids();
-      if (pids == null || pids.isEmpty) break;
-      DiagLog.write('auth: ending ${pids.length} Edge process(es) of the sign-in profile');
-      for (final pid in pids) {
-        Process.killPid(pid);
-      }
-      if (DateTime.now().isAfter(until)) break;
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+  Future<bool> _lockGoneWithin(Duration limit) async {
+    final until = DateTime.now().add(limit);
+    while (await profileInUse()) {
+      if (DateTime.now().isAfter(until)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    return true;
+  }
+
+  // Closes the Edge window of this profile: WM_CLOSE to the top-level windows
+  // of its processes first, then Process.killPid for what is left. Only PIDs
+  // whose command line has our --user-data-dir are touched.
+  Future<void> closeProfileEdge() async {
+    if (!Platform.isWindows) return;
+    final pids = await profileEdgePids();
+    if (pids == null || pids.isEmpty) {
+      DiagLog.write('auth: no Edge process of the sign-in profile found');
+      return;
+    }
+    final windows = postWindowClose(pids.toSet());
+    DiagLog.write('auth: asked ${pids.length} Edge process(es) to close '
+        '($windows window(s))');
+    if (await _lockGoneWithin(const Duration(seconds: 5))) return;
+    final left = await profileEdgePids() ?? pids;
+    if (left.isEmpty) {
+      await _lockGoneWithin(const Duration(seconds: 10));
+      return;
+    }
+    DiagLog.write('auth: ending ${left.length} Edge process(es) of the sign-in profile');
+    for (final pid in left) {
+      Process.killPid(pid);
+    }
+    await _lockGoneWithin(const Duration(seconds: 10));
   }
 
   // Closes the headless page and disposes the environment so that a real
