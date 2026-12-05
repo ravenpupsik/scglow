@@ -138,7 +138,12 @@ class FloatingPlayer extends StatelessWidget {
                       top: 9,
                       height: 36,
                       width: math.max(0.0, textRight - PlayerGeo.textX),
-                      child: _NowPlaying(track: track, marquee: app.focus.isOn),
+                      child: _TrackSwap(
+                        id: track?.id,
+                        player: player,
+                        enabled: app.focus.isOn && !app.reduceMotion.value,
+                        child: _NowPlaying(track: track, marquee: app.focus.isOn),
+                      ),
                     ),
                     at(
                         0,
@@ -378,6 +383,86 @@ class ModeToggle extends StatelessWidget {
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+}
+
+// In Focus the title and artist of the old track slide 10 px and fade out the
+// way the stack moved, and the new ones come in from the other side.
+class _TrackSwap extends StatefulWidget {
+  const _TrackSwap({
+    required this.id,
+    required this.player,
+    required this.enabled,
+    required this.child,
+  });
+
+  final int? id;
+  final PlayerController player;
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_TrackSwap> createState() => _TrackSwapState();
+}
+
+class _TrackSwapState extends State<_TrackSwap> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl =
+      AnimationController(vsync: this, duration: FocusGeo.textSwap, value: 1);
+  Widget? _old;
+  double _dir = 0;
+
+  @override
+  void didUpdateWidget(_TrackSwap old) {
+    super.didUpdateWidget(old);
+    if (old.id == widget.id) return;
+    final move = widget.player.lastMove;
+    if (widget.enabled && old.id != null && widget.id != null && move != TrackMove.fade) {
+      _old = old.child;
+      _dir = move == TrackMove.forward ? 1 : -1;
+      _ctl.forward(from: 0);
+    } else {
+      _old = null;
+      _ctl.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctl,
+      builder: (context, _) {
+        final t = FocusGeo.swapCurve.transform(_ctl.value);
+        final old = _old;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            if (old != null && t < 1)
+              IgnorePointer(
+                child: Opacity(
+                  opacity: 1 - t,
+                  child: Transform.translate(
+                    offset: Offset(-_dir * FocusGeo.textShift * t, 0),
+                    child: old,
+                  ),
+                ),
+              ),
+            Opacity(
+              opacity: t,
+              child: Transform.translate(
+                offset: Offset(_dir * FocusGeo.textShift * (1 - t), 0),
+                child: widget.child,
+              ),
+            ),
+          ],
         );
       },
     );

@@ -49,6 +49,35 @@ void main() {
     expect(player.current!.id, 1);
   });
 
+  test('lastMove follows the button: next, previous, adjacent and far jumps, auto-advance',
+      () async {
+    final backend = FakeBackend();
+    final player = _player(backend);
+    final list = [for (var i = 1; i <= 6; i++) track(i, ms: 60000)];
+    await player.playTracks(list, start: 2);
+    expect(player.lastMove, TrackMove.fade, reason: 'a new queue is a plain fade');
+    await player.next();
+    expect(player.current!.id, 4);
+    expect(player.lastMove, TrackMove.forward);
+    await player.previous();
+    expect(player.current!.id, 3);
+    expect(player.lastMove, TrackMove.backward);
+    await player.playAt(3);
+    expect(player.lastMove, TrackMove.forward, reason: 'adjacent next row');
+    await player.playAt(1);
+    expect(player.lastMove, TrackMove.fade, reason: 'far jump');
+    await player.playAt(0);
+    expect(player.lastMove, TrackMove.backward, reason: 'adjacent previous row');
+    final length = Duration(milliseconds: player.current!.durationMs);
+    backend.emitDuration(length);
+    backend.emitPosition(length - const Duration(seconds: 1));
+    await Future<void>.delayed(Duration.zero);
+    backend.finish();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.current!.id, 2);
+    expect(player.lastMove, TrackMove.forward, reason: 'auto-advance');
+  });
+
   test('known-unavailable rows never enter the queue', () async {
     final backend = FakeBackend();
     final player = _player(backend, knownUnavailable: {1, 3});

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scglow/player/player_controller.dart';
 import 'package:scglow/ui/cover_scene.dart';
 import 'package:scglow/ui/focus_view.dart';
 import 'package:scglow/ui/player_dock.dart';
@@ -60,6 +61,13 @@ String? _shownSharpUrl(WidgetTester tester) {
   if (img.evaluate().isEmpty) return null;
   final key = tester.widget<Image>(img.last).key;
   return key is ValueKey<String> ? key.value.replaceFirst('focus-image|', '') : null;
+}
+
+void _expectRect(Rect got, Rect want, String reason) {
+  expect(got.left, closeTo(want.left, 0.5), reason: reason);
+  expect(got.top, closeTo(want.top, 0.5), reason: reason);
+  expect(got.width, closeTo(want.width, 0.5), reason: reason);
+  expect(got.height, closeTo(want.height, 0.5), reason: reason);
 }
 
 CoverScene _scene(WidgetTester tester) =>
@@ -421,50 +429,48 @@ void main() {
     expect(kids.first.runtimeType.toString(), '_Halo');
   });
 
-  testWidgets('cover switch: two covers cross-fade over 600 ms, keyed by track', (tester) async {
+  testWidgets('cover switch: Next slides the stack left over 400 ms, Prev mirrors it', (tester) async {
     final h = await _boot(tester);
     await _enter(tester);
     await _waitInSync(tester, h);
-    final first = _shownSharpUrl(tester);
-    expect(FocusGeo.swap, const Duration(milliseconds: 600));
-    final switcher = tester.widget<AnimatedSwitcher>(
-      find.descendant(of: _sharp, matching: find.byType(AnimatedSwitcher)).first,
-    );
-    expect(switcher.duration, FocusGeo.swap);
+    expect(FocusGeo.swap, const Duration(milliseconds: 400));
+    expect(FocusGeo.swapCurve, Curves.easeOutCubic);
+    final centre = tester.getRect(_sharp);
+    final first = _shownSharpUrl(tester)!;
+    Finder card(String url) => find.byKey(ValueKey('focus-image|$url')).first;
+    Rect cardRect(String url) => tester.getRect(card(url));
+    _expectRect(cardRect(first), centre, 'the current cover rests centred');
 
     final id = h.services.player.current!.id;
     await tester.tap(byLabel('Next'));
-    // Step in small slices so the check lands inside the 600 ms switch.
-    var want = first;
-    for (var i = 0; i < 400 && want == first; i++) {
+    // Step in small slices until the old cover has started to leave.
+    var moving = false;
+    for (var i = 0; i < 400 && !moving; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       await tester.pump(const Duration(milliseconds: 16));
-      final cur = h.services.player.current!;
-      if (cur.id != id && _shownSharpUrl(tester) == artUrl(cur.artworkUrl, ArtSize.t500)) {
-        want = _shownSharpUrl(tester);
-      }
+      moving = h.services.player.current!.id != id && cardRect(first).center.dx < centre.center.dx - 1;
     }
-    expect(want, isNot(first));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
-    final images = find.descendant(
-      of: _sharp,
-      matching: find.byWidgetPredicate(
-        (w) =>
-            w is Image && (w.key as ValueKey?)?.value.toString().startsWith('focus-image|') == true,
-      ),
-    );
-    expect(images, findsNWidgets(2), reason: 'old and new cover are both up mid-switch');
-    final fades = find
-        .descendant(of: _sharp, matching: find.byType(FadeTransition))
-        .evaluate()
-        .map((e) => (e.widget as FadeTransition).opacity.value)
-        .toList();
-    expect(fades.any((v) => v > 0 && v < 1), isTrue, reason: 'the new cover fades in: $fades');
+    expect(moving, isTrue, reason: 'the old cover slides left');
+    final mid = cardRect(first);
+    expect(mid.width, lessThan(centre.width), reason: 'and shrinks');
+    expect(h.services.player.lastMove, TrackMove.forward);
     await tester.pump(FocusGeo.swap);
     await tester.pump();
-    expect(images, findsOneWidget);
-    expect(_shownSharpUrl(tester), want);
+    final want = _shownSharpUrl(tester)!;
+    expect(want, isNot(first));
+    _expectRect(cardRect(want), centre, 'the next cover ends centred');
+    _expectRect(
+      cardRect(first),
+      FocusLayout.sideRect(centre, left: true),
+      'the old cover rests as the previous one',
+    );
+
+    await tester.tap(byLabel('Previous'));
+    await tester.pump();
+    expect(h.services.player.lastMove, TrackMove.backward);
+    await _waitInSync(tester, h);
+    expect(_shownSharpUrl(tester), first);
+    _expectRect(cardRect(first), centre, 'Prev brings it back');
   });
 
   testWidgets('regression: focus cover and halo follow every track change', (tester) async {
