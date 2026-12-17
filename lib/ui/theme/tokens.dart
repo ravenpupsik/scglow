@@ -1,3 +1,4 @@
+import '../../app/studio.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 @immutable
 class AgColors extends ThemeExtension<AgColors> {
   const AgColors({
+    this.timeFactor=1,this.blur=24,this.glassOffset=0,this.customBase=false,
     required this.bg,
     required this.ink,
     required this.ink2,
@@ -97,17 +99,96 @@ class AgColors extends ThemeExtension<AgColors> {
 
   Color get coverRim => ink.withValues(alpha: 0.5);
 
+  final double timeFactor,blur,glassOffset;
+  final bool customBase;
+  Color surface(Color color) => glassOffset == 0 ? color :
+      color.withValues(alpha:(color.a+glassOffset).clamp(.05,1.0));
+
+  AgColors styled(Studio p) {
+    final custom=p['accent']>=0;
+    final a=custom ? Color(0xff000000|p['accent']) : accent;
+    final strong=p['contrast']==1;
+    final hasBase=p['background']>=0;
+    final base=hasBase ? Color(0xff000000|p['background']) : bg;
+    final offset=strong ? 1.0 : p['glass']/100;
+    Color adjust(Color color)=> offset==0 ? color : color.withValues(alpha:(color.a+offset).clamp(.05,1.0));
+    return AgColors(
+      timeFactor:p.timeFactor, blur:p['blur'].toDouble(),glassOffset:offset,customBase:hasBase,
+      bg: base,
+      ink: ink,
+      ink2: ink2,
+      muted: strong ? ink : muted,
+      disabled: strong ? ink2 : disabled,
+      accent: a,
+      barPlayed: barPlayed,
+      barRest: barRest,
+      wordmark: wordmark,
+      focus: strong ? ink : focus,
+      winLine: winLine,
+      closeHover: closeHover,
+      closeGlyph: closeGlyph,
+      glass: adjust(glass),
+      glassHover: glassHover,
+      glassPressed: glassPressed,
+      glassTile: adjust(glassTile),
+      rim: rim.withValues(alpha:strong ? .45 : rim.a * p["border"]/100),
+      hairline: hairline,
+      skeleton: skeleton,
+      headerFill: headerFill,
+      pillFill: adjust(pillFill),
+      playCircle: playCircle,
+      playCircleRim: playCircleRim,
+      dialogFill: dialogFill,
+      scrim: scrim,
+      markFill: markFill,
+      primaryHover: primaryHover,
+      primaryPressed: primaryPressed,
+      pillShadow: pillShadow,
+      menuShadow: menuShadow,
+      dialogShadow: dialogShadow,
+      liftShadow: liftShadow,
+      smokeAsset: smokeAsset,
+      blobAsset: blobAsset,
+      isNight: isNight,
+      artist: strong ? ink : artist,
+      heartRest: strong ? ink2 : heartRest,
+      playingFill: custom ? a.withValues(alpha:.16) : playingFill,
+      menuFill: menuFill,
+      tabThumb: tabThumb,
+      tabThumbRim: tabThumbRim,
+      tabDivider: tabDivider,
+      switchTrack: switchTrack,
+      switchRim: switchRim,
+      switchKnob: switchKnob,
+      switchOn: switchOn,
+      tipFill: tipFill,
+      hitZone: hitZone,
+      cardShadow: cardShadow,
+      dropTop: custom ? Color.lerp(a, Colors.white,.18)! : dropTop,
+      dropMid: custom ? a : dropMid,
+      dropBottom: custom ? Color.lerp(a,Colors.black,.24)! : dropBottom,
+      dropHighlight: dropHighlight,
+      dropRim: dropRim,
+      dropGlyph: custom && a.computeLuminance() > .42 ? Colors.black : dropGlyph,
+      artTile: artTile,
+      artNote: artNote,
+      panelScrim: panelScrim,
+      offIcon: offIcon,
+      likedFill: likedFill,
+    );
+  }
+
   Color get cardGlass =>
-      isNight ? const Color.fromARGB(140, 18, 18, 22) : const Color.fromARGB(128, 255, 255, 255);
+      surface(isNight ? const Color.fromARGB(140, 18, 18, 22) : const Color.fromARGB(128, 255, 255, 255));
 
   // Track lists let the resting cover blur show through.
   Color get listGlass =>
-      isNight ? const Color.fromARGB(77, 18, 18, 22) : const Color.fromARGB(128, 255, 255, 255);
+      surface(isNight ? const Color.fromARGB(77, 18, 18, 22) : const Color.fromARGB(128, 255, 255, 255));
 
   // The main-screen wash and the Focus mode base share this dark colour.
   static const nightWash = Color(0xFF121317);
 
-  Color get washBase => isNight ? nightWash : const Color(0xFFE4E4EA);
+  Color get washBase => customBase ? bg : isNight ? nightWash : const Color(0xFFE4E4EA);
   Color get washDot =>
       isNight ? const Color.fromARGB(16, 255, 255, 255) : const Color.fromARGB(18, 26, 26, 30);
 
@@ -289,30 +370,33 @@ abstract final class Dp {
   static const titleRow = 44.0;
   static const row = 45.0;
   static const rowCover = 32.0;
+  static const libraryRow = 48.0;
+  static const libraryCover = 36.0;
+  static const libraryControlH = 32.0;
   static const dotCol = 16.0;
   static const commentRow = 52.0;
   static const relatedRow = 48.0;
-  static const searchW = 168.0;
-  static const searchH = 28.0;
+  static const searchW = 230.0;
+  static const searchH = 34.0;
   static const avatar = 28.0;
   static const tabsW = 250.0;
-  static const tabsH = 34.0;
+  static const tabsH = 36.0;
   static const chipH = 28.0;
   static const winBtn = 46.0;
   static const iconBtn = 32.0;
   static const pageIconBtn = 28.0;
-  static const playBtn = 36.0;
+  static const playBtn = 40.0;
   static const transportIcon = 22.0;
   static const playerMinW = 560.0;
-  static const playerMaxW = 720.0;
-  static const playerH = 76.0;
+  static const playerMaxW = 704.0;
+  static const playerH = 106.0;
   static const playerBottom = 16.0;
-  static const playerCover = 48.0;
+  static const playerCover = 56.0;
   static const seek = 3.5;
   static const seekHover = 5.5;
   static const seekThumb = 10.0;
   static const seekHit = 12.0;
-  static const volW = 80.0;
+  static const volW = 66.0;
   static const switchW = 36.0;
   static const switchH = 20.0;
   static const focus = 2.0;
@@ -338,7 +422,7 @@ abstract final class Dp {
   static const rCard = 18.0;
   static const rPanel = 16.0;
   static const rPill = 14.0;
-  static const rPlayer = 20.0;
+  static const rPlayer = 22.0;
   static const rMenu = 12.0;
   static const rSortMenu = 10.0;
   static const rButton = 10.0;

@@ -23,11 +23,11 @@ class WindowService with WindowListener {
   // The window became visible again (start, show from tray, restore, focus).
   VoidCallback? onVisible;
 
-  Future<void> init({required Color background}) async {
+  Future<void> init() async {
     if (!enabled) return;
     await windowManager.ensureInitialized();
     final options = WindowOptions(
-      backgroundColor: background,
+      backgroundColor: const Color(0x00000000),
       size: Size(1280, 800),
       minimumSize: Size(1100, 720),
       center: true,
@@ -140,13 +140,15 @@ class TrayService {
     required bool hasTrack,
     String title = '',
     String artist = '',
+    bool russian = false,
   }) async {
-    final key = '$playing|$hasTrack|$title|$artist';
+    final key = '$playing|$hasTrack|$title|$artist|$russian';
     if (key == _last) return;
     _last = key;
     try {
       await _channel.invokeMethod<void>('update', {
         'playing': playing,
+        'russian': russian,
         'hasTrack': hasTrack,
         'title': title,
         'artist': artist,

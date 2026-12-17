@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
@@ -106,10 +107,10 @@ class _InteractiveState extends State<Interactive> {
       ),
     );
     if (widget.semanticLabel != null) {
-      child = Semantics(button: true, label: widget.semanticLabel, child: child);
+      child = Semantics(button: true, label: context.tr(widget.semanticLabel!), child: child);
     }
     if (widget.tooltip != null) {
-      child = Tooltip(message: widget.tooltip!, child: child);
+      child = Tooltip(message: context.tr(widget.tooltip!), child: child);
     }
     return child;
   }

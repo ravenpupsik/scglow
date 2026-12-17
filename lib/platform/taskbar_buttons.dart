@@ -37,7 +37,7 @@ class TaskbarButtons {
   final void Function() onPrevious, onToggle, onNext;
   final SetTaskbarButtons? _apply;
 
-  bool _playing = false, _hasTrack = false;
+  bool _playing = false, _hasTrack = false, _russian = false;
   String? _last;
 
   // Windows drops the thumbnail toolbar in some show/hide paths, so [force]
@@ -46,10 +46,12 @@ class TaskbarButtons {
     required bool playing,
     required bool hasTrack,
     bool force = false,
+    bool russian = false,
   }) async {
     _playing = playing;
     _hasTrack = hasTrack;
-    final key = '$playing|$hasTrack';
+    _russian = russian;
+    final key = '$playing|$hasTrack|$russian';
     if (!force && key == _last) return;
     _last = key;
     final apply = _apply;
@@ -63,24 +65,24 @@ class TaskbarButtons {
     }
   }
 
-  Future<void> reapply() => update(playing: _playing, hasTrack: _hasTrack, force: true);
+  Future<void> reapply() => update(playing: _playing, hasTrack: _hasTrack, force: true, russian: _russian);
 
   List<TaskbarButton> get buttons => [
         TaskbarButton(
           icon: previousIcon,
-          tooltip: 'Previous',
+          tooltip: _russian ? 'Назад' : 'Previous',
           enabled: _hasTrack,
           onClick: onPrevious,
         ),
         TaskbarButton(
           icon: _playing ? pauseIcon : playIcon,
-          tooltip: _playing ? 'Pause' : 'Play',
+          tooltip: _russian ? (_playing ? 'Пауза' : 'Слушать') : (_playing ? 'Pause' : 'Play'),
           enabled: _hasTrack,
           onClick: onToggle,
         ),
         TaskbarButton(
           icon: nextIcon,
-          tooltip: 'Next',
+          tooltip: _russian ? 'Далее' : 'Next',
           enabled: _hasTrack,
           onClick: onNext,
         ),

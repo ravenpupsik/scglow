@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -36,24 +37,48 @@ class PlaylistsScreen extends StatelessWidget {
         } else {
           body = Padding(
             padding: const EdgeInsets.fromLTRB(Dp.hPad, 0, Dp.hPad, 20),
-            child: GroupCard(
-              contentHeight: n * Dp.row + Dp.cardPadY * 2 + 2,
-              child: Builder(
-                builder: (context) => ListView.builder(
-                itemExtent: Dp.row,
-                itemCount: n,
-                padding: EdgeInsets.only(
-                    top: Dp.cardPadY, bottom: GroupCard.bottomPad(context)),
-                itemBuilder: (context, i) => PlaylistRow(
-                  key: ValueKey(lists[i].id),
-                  playlist: lists[i],
-                  showLine: i < n - 1,
-                  edge: i == 0 || i == n - 1,
-                  onTap: () => app.nav.go(PlaylistRoute(lists[i].id)),
+            child: LayoutBuilder(builder: (context, box) {
+              if (box.maxWidth >= 740) {
+                const gap = 14.0;
+                final columns = (box.maxWidth / 200).floor().clamp(3, 5);
+                final tileWidth = (box.maxWidth - gap * (columns - 1)) / columns;
+                return GridView.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisExtent: tileWidth + 38,
+                    mainAxisSpacing: gap,
+                    crossAxisSpacing: gap,
+                  ),
+                  itemCount: n,
+                  itemBuilder: (context, i) {
+                    final playlist = lists[i];
+                    return _PlaylistTile(
+                      key: ValueKey(playlist.id),
+                      playlist: playlist,
+                      onOpen: () => app.nav.go(PlaylistRoute(playlist.id)),
+                    );
+                  },
+                );
+              }
+              return GroupCard(
+                contentHeight: n * Dp.row + Dp.cardPadY * 2 + 2,
+                child: Builder(
+                  builder: (context) => ListView.builder(
+                    itemExtent: Dp.row,
+                    itemCount: n,
+                    padding: EdgeInsets.only(
+                        top: Dp.cardPadY, bottom: GroupCard.bottomPad(context)),
+                    itemBuilder: (context, i) => PlaylistRow(
+                      key: ValueKey(lists[i].id),
+                      playlist: lists[i],
+                      showLine: i < n - 1,
+                      edge: i == 0 || i == n - 1,
+                      onTap: () => app.nav.go(PlaylistRoute(lists[i].id)),
+                    ),
+                  ),
                 ),
-              ),
-              ),
-            ),
+              );
+            }),
           );
         }
         return Column(
@@ -71,6 +96,93 @@ class PlaylistsScreen extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _PlaylistTile extends StatelessWidget {
+  const _PlaylistTile({
+    super.key,
+    required this.playlist,
+    required this.onOpen,
+  });
+
+  final Playlist playlist;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final c = AgColors.of(context);
+    return Interactive(
+      onTap: onOpen,
+      builder: (context, state) => FocusRing(
+        radius: 16,
+        show: state.focused,
+        child: DecoratedBox(
+          decoration: c.card(radius: 16, fill: c.cardGlass),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: LayoutBuilder(builder: (context, box) {
+              const inset = 10.0;
+              final cover = box.maxWidth - 2 * inset;
+              return Stack(
+                children: [
+                  Positioned(
+                    top: inset,
+                    left: inset,
+                    child: ArtImage(
+                      url: playlist.artworkUrl,
+                      artSize: ArtSize.t500,
+                      size: cover,
+                      radius: 10,
+                    ),
+                  ),
+                  Positioned(
+                    left: inset + 2,
+                    right: inset + 2,
+                    bottom: 10,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(playlist.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AgType.ui(14, c.ink, weight: 600)),
+                        const SizedBox(height: 3),
+                        Text(context.tr('${playlist.trackCount} tracks'),
+                            style: AgType.ui(12, c.artist)),
+                      ],
+                    ),
+                  ),
+                  if (playlist.trackCount > 0)
+                    Positioned(
+                      top: inset + cover - 41,
+                      right: inset + 7,
+                      child: IconBtn(
+                        glyph: AgGlyph.play,
+                        color: c.ink,
+                        size: 34,
+                        iconSize: 19,
+                        tile: true,
+                        semanticLabel: 'Play ${playlist.title}',
+                        onTap: () async {
+                          await app.library.loadPlaylist(playlist.id);
+                          final tracks = app.library.playlistTracks(playlist.id);
+                          if (context.mounted &&
+                              tracks != null &&
+                              tracks.isNotEmpty) {
+                            await app.player.playTracks(tracks, shuffle: false);
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -123,7 +235,7 @@ class PlaylistRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AgType.ui(13, c.ink, weight: 550)),
                   const SizedBox(height: 2),
-                  Text('${playlist.trackCount} tracks',
+                  Text(context.tr('${playlist.trackCount} tracks'),
                       style: AgType.ui(12, c.artist)),
                 ],
               ),

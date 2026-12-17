@@ -36,6 +36,7 @@ import 'package:scglow/ui/track_panel.dart';
 import 'package:scglow/ui/widgets/glass.dart';
 import 'package:scglow/ui/widgets/art_image.dart';
 import 'package:scglow/ui/widgets/track_row.dart';
+import 'package:scglow/core/lyrics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fakes.dart';
@@ -134,6 +135,7 @@ Map<String, dynamic> trackJson(int id) {
   return {
     'id': c.$1,
     'title': c.$3,
+    if (id == 1) 'permalink_url': 'https://soundcloud.com/mira-solen/glass-harbor',
     'duration': c.$6 == 'preview' ? 30000 : c.$5 * 1000,
     'full_duration': c.$5 * 1000,
     'artwork_url': 'https://i1.sndcdn.com/artworks-$motif-large.jpg',
@@ -240,7 +242,7 @@ class Harness {
   late FakeBackend backend;
   final key = GlobalKey();
 
-  Future<void> setUp(ThemeMode mode) async {
+  Future<void> setUp(ThemeMode mode, {LyricsRepository? lyricsRepository}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final client = MockClient((r) async {
@@ -285,6 +287,7 @@ class Harness {
       prefs: prefs,
       waveforms: waves,
       waveformUrlOf: waveUrlOf,
+      lyricsRepository: lyricsRepository,
     );
     s.wire();
     services = s;
@@ -338,6 +341,9 @@ Future<void> loadFonts() async {
 
   await family('Doto', ['Doto-900-ROND100.ttf']);
   await family('Inter', ['Inter-Variable.ttf']);
+  final icons = FontLoader('MaterialIcons')
+    ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+  await icons.load();
 }
 
 Future<void> settle(WidgetTester tester) async {
@@ -424,11 +430,12 @@ Future<void> shootStack(WidgetTester tester, Harness h, String path,
 }
 
 Future<Harness> boot(WidgetTester tester, ThemeMode mode,
-    {Size size = const Size(1280, 800), Widget? home, int? changedStatus}) async {
+    {Size size = const Size(1280, 800), Widget? home, int? changedStatus,
+    LyricsRepository? lyricsRepository}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   final h = Harness();
-  await tester.runAsync(() => h.setUp(mode));
+  await tester.runAsync(() => h.setUp(mode, lyricsRepository: lyricsRepository));
   h.services.window.active.value = false;
   h.services.session.changedStatus = changedStatus;
   await tester.pumpWidget(RepaintBoundary(
@@ -735,6 +742,18 @@ void main() {
         await settle(tester);
         expectGlass(find.byType(Overlay).last);
         await shoot(tester, h, 'sort_menu_$theme', prefix: 'v154_');
+        await tester.tapAt(const Offset(100, 900));
+        await settle(tester);
+        final row = tester.getRect(find.ancestor(
+          of: find.text('Glass Harbor'),
+          matching: find.byType(TrackRow),
+        ));
+        await tester.tapAt(row.centerRight - const Offset(340, 0),
+            kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+        await settle(tester);
+        expectGlass(find.byType(Overlay).last);
+        expect(find.text('Copy link'), findsOneWidget);
+        await shoot(tester, h, 'track_menu_$theme', prefix: 'glass_');
         await tester.tapAt(const Offset(100, 900));
         await settle(tester);
       });

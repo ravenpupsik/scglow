@@ -1,3 +1,4 @@
+import 'strings.dart';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -10,10 +11,11 @@ import '../core/models.dart';
 import 'format.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
+import 'widgets/buttons.dart';
 import 'widgets/icons.dart';
 import 'widgets/interactive.dart';
-import 'widgets/page_parts.dart';
 import 'widgets/track_row.dart';
+import 'widgets/track_menu.dart';
 
 class PanelGeo {
   const PanelGeo(this.size, this.t, {this.maxColumn = Dp.column});
@@ -71,13 +73,12 @@ class TrackPanelView extends StatefulWidget {
   const TrackPanelView({
     super.key,
     required this.narrow,
-    this.inFocus = false,
+    this.focusProgress = 0,
   });
 
   final bool narrow;
 
-  // Focus never runs a live backdrop blur under the panel.
-  final bool inFocus;
+  final double focusProgress;
 
   @override
   State<TrackPanelView> createState() => _TrackPanelViewState();
@@ -136,9 +137,10 @@ class _TrackPanelViewState extends State<TrackPanelView> {
     final radius = BorderRadius.circular(Dp.rPanelSide);
     // On the light main screen the resting cover blur would show through the
     // translucent glass, so that panel gets the same tone, opaque.
-    final fill = c.isNight || widget.inFocus
+    final progress = widget.focusProgress;
+    final fill = c.isNight
         ? c.cardGlass
-        : Color.alphaBlend(c.cardGlass, c.washBase);
+        : Color.lerp(Color.alphaBlend(c.cardGlass, c.washBase), c.cardGlass, progress);
     final body = Container(
         decoration: BoxDecoration(
           color: fill,
@@ -164,7 +166,11 @@ class _TrackPanelViewState extends State<TrackPanelView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _Header(cover: cover, narrow: narrow),
+                        _Header(
+                          cover: cover,
+                          progress: progress,
+                          narrow: narrow,
+                        ),
                         _Tabs(
                           tab: app.panel.tab,
                           onSelect: app.panel.select,
@@ -174,7 +180,7 @@ class _TrackPanelViewState extends State<TrackPanelView> {
                           child: !_ready
                               ? const SizedBox.shrink(key: ValueKey('panel-list-pending'))
                               : switch (app.panel.tab) {
-                                  PanelTab.queue => const _QueueTab(),
+                                  PanelTab.queue => _QueueTab(progress: progress),
                                   PanelTab.related => const _RelatedTab(),
                                   PanelTab.comments => const _CommentsTab(),
                                 },
@@ -200,14 +206,12 @@ class _TrackPanelViewState extends State<TrackPanelView> {
       // As an overlay the panel floats over the list, so blur what is behind it.
       // The blur is switched on only once the panel rests: blurring a moving
       // backdrop would redo the blur every frame of the slide.
-      child: widget.inFocus
-          ? body
-          : narrow
+      child: narrow
           ? ClipRRect(
               borderRadius: BorderRadius.circular(Dp.rPanelSide),
               child: BackdropFilter(
-                enabled: _ready,
-                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                enabled: _ready && progress < 1,
+                filter: ImageFilter.blur(sigmaX: AgColors.of(context).blur * (1 - progress), sigmaY: AgColors.of(context).blur * (1 - progress)),
                 child: body,
               ),
             )
@@ -229,18 +233,11 @@ class _CloseButton extends StatelessWidget {
       semanticLabel: 'Close',
       builder: (context, s) => FocusRing(
         show: s.focused,
+        radius: 14,
         child: Container(
             width: 28,
             height: 28,
-            decoration: BoxDecoration(
-              color: s.pressed
-                  ? Color.alphaBlend(c.pressed, c.glassTile)
-                  : s.hovered
-                      ? Color.alphaBlend(c.hover, c.glassTile)
-                      : c.glassTile,
-              border: Border.all(color: c.rim),
-              borderRadius: BorderRadius.circular(Dp.rIconBtn),
-            ),
+            decoration: glassButton(c, s, radius: 14),
             alignment: Alignment.center,
             child: AgIcon(AgGlyph.close, color: s.hovered ? c.ink : c.ink2, size: 24),
           ),
@@ -249,10 +246,35 @@ class _CloseButton extends StatelessWidget {
   }
 }
 
+// Collapse the layout slot while the artwork keeps its original decode size.
+class _CollapseInFocus extends StatelessWidget {
+  const _CollapseInFocus({required this.progress, required this.child});
+
+  final double progress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (progress >= 1) return const SizedBox.shrink();
+    final visible = 1 - progress;
+    return ClipRect(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: visible,
+        child: IgnorePointer(
+          ignoring: progress > 0,
+          child: Opacity(opacity: visible, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
-  const _Header({required this.cover, required this.narrow});
+  const _Header({required this.cover, required this.narrow, required this.progress});
 
   final double cover;
+  final double progress;
   final bool narrow;
 
   @override
@@ -267,16 +289,22 @@ class _Header extends StatelessWidget {
           key: ValueKey(track.id),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: ArtImage(
-                url: track.artworkUrl,
-                size: cover,
-                radius: 12,
-                artSize: ArtSize.t500,
+            _CollapseInFocus(
+              progress: progress,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: ArtImage(
+                  url: track.artworkUrl,
+                  size: cover,
+                  radius: 12,
+                  artSize: ArtSize.t500,
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-            _TitleBlock(track: track, narrow: narrow),
+            Padding(
+              padding: EdgeInsets.only(right: 36 * progress),
+              child: _TitleBlock(track: track, narrow: narrow),
+            ),
           ],
         );
       },
@@ -402,16 +430,8 @@ class LikedPill extends StatelessWidget {
         child: Container(
           height: 28,
           padding: const EdgeInsets.only(left: 10, right: 12),
-          decoration: BoxDecoration(
-            color: liked ? c.likedFill : c.glassTile,
-            border: Border.all(color: c.rim),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          foregroundDecoration: s.hovered || s.pressed
-              ? BoxDecoration(
-                  color: s.pressed ? c.pressed : c.hover,
-                  borderRadius: BorderRadius.circular(14))
-              : null,
+          decoration: glassButton(c, s, radius: 14,
+              tint: liked ? c.likedFill : null),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -425,7 +445,7 @@ class LikedPill extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              Text(liked ? 'Liked' : 'Like',
+              Text(context.tr(liked ? 'Liked' : 'Like'),
                   style: AgType.ui(12, liked ? c.ink : c.ink2, weight: 550)),
             ],
           ),
@@ -471,7 +491,7 @@ class _Tabs extends StatelessWidget {
                             border: Border(
                                 bottom: BorderSide(color: c.ink, width: 1.5)))
                         : null,
-                    child: Text(e.value,
+                    child: Text(context.tr(e.value),
                         style: AgType.ui(13, active || s.hovered ? c.ink : c.ink2,
                             weight: active ? 600 : 450)),
                   ),
@@ -488,17 +508,19 @@ class _Tabs extends StatelessWidget {
 
 Widget _caption(BuildContext context, String text) => SizedBox(
       height: 18,
-      child: Text(text,
+      child: Text(context.tr(text),
           style: AgType.ui(11, AgColors.of(context).muted, weight: 600)),
     );
 
 Widget _quiet(BuildContext context, String text) => Padding(
       padding: const EdgeInsets.only(top: 8, left: 2),
-      child: Text(text, style: AgType.ui(12, AgColors.of(context).muted)),
+      child: Text(context.tr(text), style: AgType.ui(12, AgColors.of(context).muted)),
     );
 
 class _QueueTab extends StatelessWidget {
-  const _QueueTab();
+  const _QueueTab({required this.progress});
+
+  final double progress;
 
   @override
   Widget build(BuildContext context) {
@@ -514,17 +536,25 @@ class _QueueTab extends StatelessWidget {
     final cur = player.current;
     if (cur == null) return const SizedBox.shrink();
     final upNext = player.upNext;
-    return Column(
+    return TrackMenuGroup(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _caption(context, 'Now playing'),
-        PanelTrackRow(
-          track: cur,
-          now: true,
-          unavailable: app.library.unavailableOf(cur) != null,
-          onContextMenu: (at) => showTrackMenu(context, at, cur),
+        _CollapseInFocus(
+          progress: progress,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _caption(context, 'Now playing'),
+              PanelTrackRow(
+                track: cur,
+                now: true,
+                unavailable: app.library.unavailableOf(cur) != null,
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
         _caption(context, 'Next up'),
         Expanded(
           child: upNext.isEmpty
@@ -532,7 +562,7 @@ class _QueueTab extends StatelessWidget {
               : _UpNext(tracks: upNext),
         ),
       ],
-    );
+    ));
   }
 }
 
@@ -574,7 +604,6 @@ class _UpNext extends StatelessWidget {
           showLine: i < n - 1,
           unavailable: app.library.unavailableOf(t) != null,
           onTap: () => app.player.playAt(app.player.queue.index + 1 + i),
-          onContextMenu: (at) => showTrackMenu(context, at, t),
         );
       },
     );
@@ -590,7 +619,6 @@ class PanelTrackRow extends StatelessWidget {
     this.showLine = false,
     this.unavailable = false,
     this.onTap,
-    this.onContextMenu,
   });
 
   final Track track;
@@ -600,7 +628,6 @@ class PanelTrackRow extends StatelessWidget {
   final bool showLine;
   final bool unavailable;
   final VoidCallback? onTap;
-  final void Function(Offset)? onContextMenu;
 
   static const lead = 18.0;
   static const cover = 40.0;
@@ -608,76 +635,79 @@ class PanelTrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
-    return Interactive(
-      onTap: onTap,
-      onDoubleClick: onTap == null || unavailable ? null : () => openFocusFor(context, track),
-      onSecondaryTap: onContextMenu,
-      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
-      builder: (context, s) {
-        final hover = s.hovered && !now;
-        Widget leadChild = const SizedBox.shrink();
-        if (now) {
-          leadChild = Center(
-            child: Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
-            ),
-          );
-        } else if (index != null) {
-          leadChild = ReorderableDragStartListener(
-            index: index!,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.grab,
-              child: hover
-                  ? Center(child: AgIcon(AgGlyph.grip, color: c.ink2, size: 18))
-                  : const SizedBox.expand(),
-            ),
-          );
-        }
-        return Container(
-          height: Dp.queueRow,
-          decoration: BoxDecoration(
-            color: now ? c.playingFill : hover ? c.hover : null,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          foregroundDecoration: showLine && !hover
-              ? _BottomLine(color: c.hairline, inset: 4 + lead + cover)
-              : null,
-          child: Row(
-            children: [
-              const SizedBox(width: 4),
-              SizedBox(width: lead, height: Dp.queueRow, child: leadChild),
-              ArtImage(
-                url: track.artworkUrl,
-                size: cover,
-                radius: 7,
-                dimmed: unavailable,
-                artSize: ArtSize.large,
+    return TrackMenuRow(
+      track: track,
+      builder: (openMenu) => Interactive(
+        onTap: onTap,
+        onDoubleClick: onTap == null || unavailable ? null : () => openFocusFor(context, track),
+        onSecondaryTap: openMenu,
+        cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+        builder: (context, s) {
+          final hover = s.hovered && !now;
+          Widget leadChild = const SizedBox.shrink();
+          if (now) {
+            leadChild = Center(
+              child: Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AgType.ui(13, unavailable ? c.disabled : c.ink,
-                            weight: 550)),
-                    const SizedBox(height: 3),
-                    ArtistName(track: track, style: AgType.ui(12, c.artist)),
-                  ],
+            );
+          } else if (index != null) {
+            leadChild = ReorderableDragStartListener(
+              index: index!,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: hover
+                    ? Center(child: AgIcon(AgGlyph.grip, color: c.ink2, size: 18))
+                    : const SizedBox.expand(),
+              ),
+            );
+          }
+          return Container(
+            height: Dp.queueRow,
+            decoration: BoxDecoration(
+              color: now ? c.playingFill : hover ? c.hover : null,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            foregroundDecoration: showLine && !hover
+                ? _BottomLine(color: c.hairline, inset: 4 + lead + cover)
+                : null,
+            child: Row(
+              children: [
+                const SizedBox(width: 4),
+                SizedBox(width: lead, height: Dp.queueRow, child: leadChild),
+                ArtImage(
+                  url: track.artworkUrl,
+                  size: cover,
+                  radius: 7,
+                  dimmed: unavailable,
+                  artSize: ArtSize.large,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Text(formatMs(track.durationMs), style: AgType.tnum(12, c.ink2)),
-              const SizedBox(width: 12),
-            ],
-          ),
-        );
-      },
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AgType.ui(13, unavailable ? c.disabled : c.ink,
+                              weight: 550)),
+                      const SizedBox(height: 3),
+                      ArtistName(track: track, style: AgType.ui(12, c.artist)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(formatMs(track.durationMs), style: AgType.tnum(12, c.ink2)),
+                const SizedBox(width: 12),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -744,7 +774,7 @@ class _RelatedTab extends StatelessWidget {
               ? "Related tracks aren't available right now."
               : 'No related tracks.');
     }
-    return ListView.builder(
+    return TrackMenuGroup(child: ListView.builder(
       itemExtent: Dp.queueRow,
       itemCount: related.length,
       padding: EdgeInsets.zero,
@@ -756,10 +786,9 @@ class _RelatedTab extends StatelessWidget {
           showLine: i < related.length - 1,
           unavailable: un,
           onTap: un ? null : () => app.player.playTracks(related, start: i),
-          onContextMenu: (at) => showTrackMenu(context, at, t),
         );
       },
-    );
+    ));
   }
 }
 
@@ -893,7 +922,7 @@ class JumpToCurrent extends StatelessWidget {
             children: [
               AgIcon(AgGlyph.jump, color: c.ink, size: 20),
               const SizedBox(width: 2),
-              Text('Jump to current', style: AgType.ui(12, c.ink, weight: 550)),
+              Text(context.tr('Jump to current'), style: AgType.ui(12, c.ink, weight: 550)),
             ],
           ),
         ),

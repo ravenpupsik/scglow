@@ -37,12 +37,15 @@ class TrackRoute extends AppRoute {
 class AppNav extends ChangeNotifier {
   AppRoute route = const LikesRoute();
   Section section = Section.likes;
-  final List<AppRoute> _back = [];
+  final _back = <(AppRoute,Section,String)>[];
+  final _forward = <(AppRoute,Section,String)>[];
+  (AppRoute,Section,String) get _current => (route,section,query.value);
 
   final ValueNotifier<String> query = ValueNotifier('');
 
   void go(AppRoute r) {
-    _back.add(route);
+    _forward.clear();
+    _back.add(_current);
     if (_back.length > 30) _back.removeAt(0);
     route = r;
     section = switch (r) {
@@ -51,19 +54,35 @@ class AppNav extends ChangeNotifier {
       QueueRoute() => Section.queue,
       TrackRoute() => section,
     };
-    if (query.value.isNotEmpty && r is! TrackRoute) query.value = '';
+    if (query.value.isNotEmpty) query.value = '';
     notifyListeners();
   }
 
   bool back() {
     if (_back.isEmpty) return false;
-    route = _back.removeLast();
+    _forward.add(_current);
+    final state = _back.removeLast();
+    route = state.$1;
+    section = state.$2;
+    query.value = state.$3;
+    notifyListeners();
+    return true;
+  }
+
+  bool forward() {
+    if (_forward.isEmpty) return false;
+    _back.add(_current);
+    final state = _forward.removeLast();
+    route = state.$1;
+    section = state.$2;
+    query.value = state.$3;
     notifyListeners();
     return true;
   }
 
   void reset() {
     _back.clear();
+    _forward.clear();
     route = const LikesRoute();
     section = Section.likes;
     query.value = '';
@@ -149,6 +168,30 @@ class Messages extends ChangeNotifier {
     _timer?.cancel();
     current = null;
     notifyListeners();
+  }
+}
+
+enum UiScale {
+  small('Small', .9),
+  medium('Medium', 1),
+  large('Large', 1.15);
+
+  const UiScale(this.label, this.factor);
+  final String label;
+  final double factor;
+}
+
+class UiScaleController extends ValueNotifier<UiScale> {
+  static const key = 'ui_scale';
+  final SharedPreferences? _prefs;
+
+  UiScaleController(this._prefs)
+      : super(UiScale.values.asNameMap()[_prefs?.getString(key)] ?? UiScale.medium);
+
+  void set(UiScale scale) {
+    if (scale == value) return;
+    value = scale;
+    _prefs?.setString(key, scale.name);
   }
 }
 
@@ -241,6 +284,13 @@ class ReduceMotion extends ChangeNotifier {
     _prefs?.setBool(key, on);
     notifyListeners();
   }
+
+  void followSystem() {
+    _override = null;
+    _prefs?.remove(key);
+    notifyListeners();
+  }
+  bool? get overrideValue => _override;
 
   void applySystem(bool on) {
     if (system == on) return;

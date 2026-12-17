@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -9,6 +10,7 @@ import '../widgets/buttons.dart';
 import '../widgets/glass.dart';
 import '../widgets/icons.dart';
 import '../widgets/page_parts.dart';
+import '../widgets/track_menu.dart';
 import '../widgets/track_row.dart';
 
 class QueueScreen extends StatelessWidget {
@@ -51,7 +53,7 @@ class QueueScreen extends StatelessWidget {
         }
         final upNext = player.upNext;
         Widget caption(String text) =>
-            Text(text, style: AgType.ui(12, c.muted, weight: 600));
+            Text(context.tr(text), style: AgType.ui(12, c.muted, weight: 600));
         return Stack(
           children: [
             Positioned(
@@ -77,7 +79,7 @@ class QueueScreen extends StatelessWidget {
             Positioned.fill(
               child: FocusChrome(
                 layer: FocusChromeLayer.list,
-                child: Stack(
+                child: TrackMenuGroup(child: Stack(
                   children: [
             Positioned(
                 left: Dp.hPad + 2, top: _npTop, child: caption('Now playing')),
@@ -103,7 +105,7 @@ class QueueScreen extends StatelessWidget {
                   : UpNextList(tracks: upNext, debugDrag: debugDrag),
             ),
                   ],
-                ),
+                )),
               ),
             ),
           ],
@@ -136,7 +138,6 @@ class _NowPlaying extends StatelessWidget {
           showLine: false,
           onTap: () => app.nav.go(TrackRoute(track)),
           onLike: () => app.library.toggleLike(track),
-          onContextMenu: (at) => showTrackMenu(context, at, track),
         ),
       ),
     );
@@ -257,7 +258,6 @@ class _UpNextListState extends State<UpNextList> {
         handle: handleFor(i),
         onTap: () => app.player.playAt(app.player.queue.index + 1 + i),
         onLike: () => app.library.toggleLike(t),
-        onContextMenu: (at) => showTrackMenu(context, at, t),
       );
     }
 

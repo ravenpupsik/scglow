@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -7,14 +8,15 @@ import '../../core/models.dart';
 import '../format.dart';
 import '../focus_view.dart';
 import '../theme/tokens.dart';
+import '../motion.dart';
 import '../widgets/art_image.dart';
 import '../widgets/buttons.dart';
 import '../widgets/glass.dart';
 import '../widgets/icons.dart';
 import '../widgets/interactive.dart';
-import '../widgets/page_parts.dart';
 import '../widgets/progress.dart';
 import '../widgets/track_row.dart';
+import '../widgets/track_menu.dart';
 
 class TrackScreen extends StatefulWidget {
   const TrackScreen({super.key, required this.track, this.initialScroll});
@@ -115,9 +117,11 @@ class _TrackScreenState extends State<TrackScreen> {
               otherPlaying: !_isCurrent);
           return FocusChrome(
             layer: FocusChromeLayer.list,
-            child: wide
-                ? _wide(context, details, layout, box)
-                : _narrow(context, details, layout),
+            child: TrackMenuGroup(
+              child: wide
+                  ? _wide(context, details, layout, box)
+                  : _narrow(context, details, layout),
+            ),
           );
         });
       },
@@ -125,19 +129,16 @@ class _TrackScreenState extends State<TrackScreen> {
   }
 
   void _scrollToComment(int index, _Layout l) {
-    if (l.wide) {
-      if (!_comments.hasClients) return;
-      final max = _comments.position.maxScrollExtent;
-      _comments.animateTo((index * Dp.commentRow).clamp(0.0, max),
-          duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    final controller = l.wide ? _comments : _page;
+    if (!controller.hasClients) return;
+    final start = l.wide ? 0.0 : l.blockTop + _Layout.titleBox + _pad;
+    final target = (start + index * Dp.commentRow)
+        .clamp(0.0, controller.position.maxScrollExtent);
+    if (MotionScope.reduced(context)) {
+      controller.jumpTo(target);
     } else {
-      if (!_page.hasClients) return;
-      final max = _page.position.maxScrollExtent;
-      _page.animateTo(
-          (l.blockTop + _Layout.titleBox + _pad + index * Dp.commentRow)
-              .clamp(0.0, max),
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut);
+      controller.animateTo(target,
+          duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
     }
   }
 
@@ -205,7 +206,7 @@ class _TrackScreenState extends State<TrackScreen> {
                       AgIcon(liked ? AgGlyph.heart : AgGlyph.heartOutline,
                           color: liked ? c.accent : c.ink2, size: 16),
                       const SizedBox(width: 4),
-                      Text(liked ? 'Liked' : 'Like',
+                      Text(context.tr(liked ? 'Liked' : 'Like'),
                           style: AgType.ui(12, c.ink2, weight: 450)),
                     ],
                   ),
@@ -255,7 +256,7 @@ class _TrackScreenState extends State<TrackScreen> {
             Positioned(
               left: hx,
               top: l.barY + 44,
-              child: Text('Playing a different track',
+              child: Text(context.tr('Playing a different track'),
                   style: AgType.ui(11, c.muted)),
             ),
         ],
@@ -269,10 +270,10 @@ class _TrackScreenState extends State<TrackScreen> {
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Text(text, style: AgType.ui(16, c.ink, weight: 600)),
+        Text(context.tr(text), style: AgType.ui(16, c.ink, weight: 600)),
         if (note != null) ...[
           const SizedBox(width: 10),
-          Text(note, style: AgType.ui(11, c.muted)),
+          Text(context.tr(note), style: AgType.ui(11, c.muted)),
         ],
       ],
     );
@@ -316,7 +317,7 @@ class _TrackScreenState extends State<TrackScreen> {
 
   Widget _note(BuildContext context, String text) => Padding(
         padding: const EdgeInsets.only(top: 6),
-        child: Text(text, style: AgType.ui(12, AgColors.of(context).muted)),
+        child: Text(context.tr(text), style: AgType.ui(12, AgColors.of(context).muted)),
       );
 
   Widget _relatedRow(BuildContext context, List<Track> related, int i) {
@@ -330,7 +331,6 @@ class _TrackScreenState extends State<TrackScreen> {
       onTap: () {
         if (un == null) playRow(app, related, i);
       },
-      onContextMenu: (at) => showTrackMenu(context, at, t),
     );
   }
 
@@ -578,64 +578,66 @@ class RelatedRow extends StatelessWidget {
     required this.showLine,
     required this.onTap,
     this.unavailable,
-    this.onContextMenu,
   });
 
   final Track track;
   final bool showLine;
   final VoidCallback onTap;
   final Unavailable? unavailable;
-  final void Function(Offset)? onContextMenu;
 
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
     final blocked = unavailable != null;
-    return Interactive(
-      onTap: onTap,
-      onSecondaryTap: onContextMenu,
-      tooltip: blocked ? unavailable!.label : null,
-      builder: (context, s) => CustomPaint(
-        painter: RowBackground(
-          fill: blocked
-              ? null
-              : s.pressed
-                  ? c.pressed
-                  : s.hovered
-                      ? c.hover
-                      : null,
-          line: showLine ? c.hairline : null,
-          focus: s.focused ? c.focus : null,
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 9),
-            ArtImage(url: track.artworkUrl, size: 36, dimmed: blocked),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(track.title,
+    return TrackMenuRow(
+      track: track,
+      inset: RowGeo.hoverInset,
+      builder: (openMenu) => Interactive(
+        onTap: onTap,
+        onSecondaryTap: openMenu,
+        tooltip: blocked ? unavailable!.label : null,
+        builder: (context, s) => CustomPaint(
+          painter: RowBackground(
+            fill: blocked
+                ? null
+                : s.pressed
+                    ? c.pressed
+                    : s.hovered
+                        ? c.hover
+                        : null,
+            line: showLine ? c.hairline : null,
+            focus: s.focused ? c.focus : null,
+          ),
+          child: Row(
+            children: [
+              const SizedBox(width: 9),
+              ArtImage(url: track.artworkUrl, size: 36, dimmed: blocked),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AgType.ui(12.5, blocked ? c.disabled : c.ink,
+                            weight: 600)),
+                    const SizedBox(height: 3),
+                    Text(
+                      blocked
+                          ? '${track.artistName}   ·   ${context.tr('Unavailable')}'
+                          : '${track.artistName}   ·   ${formatMs(track.durationMs)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AgType.ui(12.5, blocked ? c.disabled : c.ink,
-                          weight: 600)),
-                  const SizedBox(height: 3),
-                  Text(
-                    blocked
-                        ? '${track.artistName}   ·   Unavailable'
-                        : '${track.artistName}   ·   ${formatMs(track.durationMs)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AgType.ui(11, blocked ? c.disabled : c.ink2),
-                  ),
-                ],
+                      style: AgType.ui(11, blocked ? c.disabled : c.ink2),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-          ],
+              const SizedBox(width: 12),
+            ],
+          ),
         ),
       ),
     );

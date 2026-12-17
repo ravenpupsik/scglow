@@ -1,30 +1,72 @@
+import '../strings.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../app/ui_state.dart';
 import '../../core/errors.dart';
 import '../../core/models.dart';
 import '../focus_view.dart';
+import '../motion.dart';
 import '../theme/tokens.dart';
 import '../track_panel.dart';
 import 'buttons.dart';
 import 'glass.dart';
 import 'icons.dart';
 import 'interactive.dart';
+import 'track_menu.dart';
 import 'track_row.dart';
 
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.count, this.trailing});
+  const PageHeader({
+    super.key, required this.title, this.count, this.trailing,
+    this.libraryStyle = false,
+  });
 
   final String title;
   final String? count;
   final Widget? trailing;
+  final bool libraryStyle;
 
   static const contentTop = Dp.titleRow;
 
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
+    final heading = Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Flexible(
+          child: Text(context.tr(title),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AgType.ui(22, c.ink, weight: libraryStyle ? 650 : 600)),
+        ),
+        if (count != null) ...[
+          const SizedBox(width: 10),
+          Text(count!, style: AgType.tnum(libraryStyle ? 15 : 20, c.ink2, weight: 500)),
+        ],
+      ],
+    );
+    if (libraryStyle) {
+      return FocusChrome(
+        layer: FocusChromeLayer.actions,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Dp.hPad, 8, Dp.hPad, 10),
+          child: LayoutBuilder(builder: (context, box) {
+            if (trailing != null && box.maxWidth < 450) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [heading, const SizedBox(height: 9), trailing!],
+              );
+            }
+            return Row(children: [
+              Expanded(child: heading),
+              if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+            ]);
+          }),
+        ),
+      );
+    }
     return FocusChrome(
       layer: FocusChromeLayer.actions,
       child: SizedBox(
@@ -33,24 +75,7 @@ class PageHeader extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Dp.hPad, 10, Dp.hPad, 6),
         child: Row(
           children: [
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Flexible(
-                    child: Text(title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AgType.ui(22, c.ink, weight: 600)),
-                  ),
-                  if (count != null) ...[
-                    const SizedBox(width: 10),
-                    Text(count!, style: AgType.tnum(20, c.ink2, weight: 500)),
-                  ],
-                ],
-              ),
-            ),
+            Expanded(child: heading),
             if (trailing != null) ...[const SizedBox(width: 12), trailing!],
           ],
         ),
@@ -81,9 +106,9 @@ class EmptyMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(title, style: AgType.ui(26, c.ink, weight: 600)),
+            Text(context.tr(title), style: AgType.ui(26, c.ink, weight: 600)),
             const SizedBox(height: 10),
-            Text(body,
+            Text(context.tr(body),
                 textAlign: TextAlign.center, style: AgType.ui(13, c.ink2)),
             if (onRetry != null) ...[
               const SizedBox(height: 22),
@@ -114,6 +139,7 @@ Future<T?> showGlassMenu<T>(
 }) {
   return showMenu<T>(
     context: context,
+    popUpAnimationStyle: MotionScope.menu(context),
     position: position,
     color: Colors.transparent,
     surfaceTintColor: Colors.transparent,
@@ -157,18 +183,21 @@ class _GlassMenuPanelState<T> extends State<_GlassMenuPanel<T>> {
             Interactive(
               enabled: it.enabled,
               onTap: () => Navigator.of(context).pop<T>(it.value),
-              builder: (context, s) => Container(
+              builder: (context, s) => AnimatedContainer(
+                duration: MotionScope.duration(context, 125),
+                curve: Curves.easeOutCubic,
                 height: _GlassMenuPanel.rowH,
                 padding: const EdgeInsets.only(left: 6, right: 4),
-                decoration: it.checked || (it.enabled && (s.hovered || s.focused))
-                    ? BoxDecoration(
-                        color: s.pressed ? c.pressed : c.hover,
-                        borderRadius: BorderRadius.circular(6))
-                    : null,
+                decoration: BoxDecoration(
+                  color: it.checked || (it.enabled && (s.hovered || s.focused))
+                      ? (s.pressed ? c.pressed : c.hover)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(it.label,
+                      child: Text(context.tr(it.label),
                           style: AgType.ui(12, it.enabled ? c.ink : c.disabled,
                               weight: 500)),
                     ),
@@ -183,32 +212,6 @@ class _GlassMenuPanelState<T> extends State<_GlassMenuPanel<T>> {
   }
 }
 
-Future<void> showTrackMenu(BuildContext context, Offset at, Track track) async {
-  final app = AppScope.of(context);
-  final blocked = app.library.unavailableOf(track) != null;
-  final liked = app.library.isLiked(track);
-  final choice = await showGlassMenu<String>(
-    context,
-    position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx + 1, at.dy + 1),
-    items: [
-      GlassMenuItem('next', 'Play next', enabled: !blocked),
-      GlassMenuItem('queue', 'Add to queue', enabled: !blocked),
-      const GlassMenuItem('open', 'Open track page'),
-      GlassMenuItem('like', liked ? 'Unlike' : 'Like'),
-    ],
-  );
-  switch (choice) {
-    case 'next':
-      app.player.playNext(track);
-    case 'queue':
-      app.player.addToQueue(track);
-    case 'open':
-      app.nav.go(TrackRoute(track));
-    case 'like':
-      app.library.toggleLike(track);
-  }
-}
-
 class TrackListView extends StatefulWidget {
   const TrackListView({
     super.key,
@@ -216,12 +219,14 @@ class TrackListView extends StatefulWidget {
     this.skeletons = 0,
     this.controller,
     this.skeletonOpacity,
+    this.libraryStyle = false,
   });
 
   final List<Track> tracks;
   final int skeletons;
   final ScrollController? controller;
   final double? skeletonOpacity;
+  final bool libraryStyle;
 
   @override
   State<TrackListView> createState() => _TrackListViewState();
@@ -232,6 +237,7 @@ class _TrackListViewState extends State<TrackListView> {
 
   ScrollController get _scroll =>
       widget.controller ?? (_own ??= ScrollController());
+  double get _rowHeight => widget.libraryStyle ? Dp.libraryRow : Dp.row;
 
   @override
   void dispose() {
@@ -243,9 +249,9 @@ class _TrackListViewState extends State<TrackListView> {
     final s = _scroll;
     if (!s.hasClients) return;
     final view = s.position.viewportDimension;
-    final target = (Dp.cardPadY + i * Dp.row - (view - Dp.row) / 2)
+    final target = (Dp.cardPadY + i * _rowHeight - (view - _rowHeight) / 2)
         .clamp(0.0, s.position.maxScrollExtent);
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    if (MotionScope.reduced(context)) {
       s.jumpTo(target);
     } else {
       s.animateTo(target, duration: Dp.panelAnim, curve: Curves.easeOutCubic);
@@ -259,7 +265,8 @@ class _TrackListViewState extends State<TrackListView> {
     final skeletons = widget.skeletons;
     final n = tracks.length;
     final rows = n + skeletons;
-    final contentH = rows * Dp.row + Dp.cardPadY * 2 + 2;
+    final rowHeight = _rowHeight;
+    final contentH = rows * rowHeight + Dp.cardPadY * 2 + 2;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Dp.hPad, 0, Dp.hPad, 20),
       child: ListenableBuilder(
@@ -268,22 +275,19 @@ class _TrackListViewState extends State<TrackListView> {
           final playingId = app.player.current?.id;
           final playingAt =
               playingId == null ? -1 : tracks.indexWhere((t) => t.id == playingId);
-          final list = GroupCard(
-            contentHeight: contentH,
-            child: Builder(
-              builder: (context) => ListView.builder(
+          final listBody = TrackMenuGroup(
+              child: ListView.builder(
                 controller: _scroll,
-                itemExtent: Dp.row,
-                itemCount: n + (skeletons > 0 ? 1 : 0),
+                itemExtent: rowHeight,
+                itemCount: n + skeletons,
                 padding: EdgeInsets.only(
                     top: Dp.cardPadY, bottom: GroupCard.bottomPad(context)),
                 itemBuilder: (context, i) {
-                  if (i == n) {
-                    return OverflowBox(
-                      alignment: Alignment.topCenter,
-                      maxHeight: Dp.row * skeletons,
-                      child: SkeletonRows(
-                          count: skeletons, opacity: widget.skeletonOpacity),
+                  if (i >= n) {
+                    return SkeletonRows(
+                      count: 1,
+                      opacity: widget.skeletonOpacity,
+                      libraryStyle: widget.libraryStyle,
                     );
                   }
                   final t = tracks[i];
@@ -295,18 +299,21 @@ class _TrackListViewState extends State<TrackListView> {
                     liked: app.library.isLiked(t),
                     unavailable: un,
                     preview: un == null && t.isPreviewOnly,
+                    libraryStyle: widget.libraryStyle,
                     showLine: i < n - 1 || skeletons > 0,
                     edge: i == 0 || (i == n - 1 && skeletons == 0),
                     onTap: () {
                       if (un == null) playRow(app, tracks, i);
                     },
                     onLike: () => app.library.toggleLike(t),
-                    onContextMenu: (at) => showTrackMenu(context, at, t),
                   );
                 },
               ),
-            ),
           );
+          final list = GroupCard(contentHeight: contentH, child: listBody);
+          if (widget.libraryStyle) {
+            return _libraryCard(context, listBody, contentH, playingAt);
+          }
           if (playingAt < 0) return list;
           return LayoutBuilder(builder: (context, box) {
             final h = contentH < box.maxHeight ? contentH : box.maxHeight;
@@ -345,6 +352,45 @@ class _TrackListViewState extends State<TrackListView> {
         },
       ),
     );
+  }
+
+  Widget _libraryCard(BuildContext context, Widget list, double contentH, int playingAt) {
+    final c = AgColors.of(context);
+    final panel = PanelScope.of(context);
+    final scroll = _scroll;
+    return LayoutBuilder(builder: (context, box) => ListenableBuilder(
+      listenable: Listenable.merge([scroll, panel]),
+      child: list,
+      builder: (context, list) {
+        const footerH = 40.0;
+        final top = Dp.cardPadY + playingAt * _rowHeight;
+        final offset = scroll.hasClients ? scroll.offset : 0.0;
+        final canScroll = contentH > box.maxHeight + 0.5;
+        final visibleEnd = offset + box.maxHeight - Dp.fadeH;
+        final showJump = canScroll && playingAt >= 0 &&
+            (top + _rowHeight <= offset || top >= visibleEnd);
+        final screen = MediaQuery.sizeOf(context);
+        final geo = PanelGeo(screen, panel?.value ?? 0);
+        final cardRight = (screen.width + box.maxWidth) / 2;
+        final shift = geo.overlay && (panel?.value ?? 0) > 0
+            ? (cardRight - geo.panelLeft + 8).clamp(0.0, (box.maxWidth - 165).clamp(0.0, box.maxWidth))
+            : 0.0;
+        return GroupCard(
+          contentHeight: contentH + (showJump ? footerH : 0),
+          radius: 19,
+          footer: showJump
+              ? Container(
+                  height: footerH,
+                  alignment: Alignment.centerRight,
+                  padding: EdgeInsets.only(right: 9 + shift),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.hairline))),
+                  child: JumpToCurrent(onTap: () => _jump(playingAt)),
+                )
+              : const SizedBox.shrink(),
+          child: list!,
+        );
+      },
+    ));
   }
 }
 

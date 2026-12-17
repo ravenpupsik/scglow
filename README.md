@@ -13,11 +13,15 @@ A personal desktop SoundCloud client for Windows, built with Flutter.
 
 ## Features
 
+- Settings (gear or Ctrl+,) includes English and Russian, a live appearance preview, eight presets, HEX accent and background colors, glass, motion and accessibility options. Changes save automatically. Undo changes restores the state from when Settings opened.
+- Profiles saves a personal preset locally. Export JSON writes a dated file in Documents. To import, copy its text and choose Paste JSON. Profiles contain interface preferences only.
+- Alt+Left and Alt+Right or the mouse navigation buttons restore the previous or next page, including the active section and search.
 - Sign in with your SoundCloud account; your likes and playlists load from a local cache, then refresh quietly in the background.
 - Fast search and sorting across likes; like and unlike tracks.
 - Play queue with drag-to-reorder, shuffle and repeat; resumes where you left off.
 - Track side panel with the queue, related tracks and timed comments.
-- Focus mode: click the cover in the player, or double-click a track in any list, to show just the sharp cover with a soft coloured glow around it, on a static dark base. The player and cursor hide after 3 s without mouse movement; Esc or another click on the cover thumbnail in the player leave it (with the track panel open, the first Esc closes the panel). Space plays/pauses and ←/→ seek 5 s.
+- Focus mode: click the cover in the player or double-click a track in a list. After 3 seconds without pointer activity, the player slides away and the main cover takes centre stage. Move the pointer to bring the player back. Click the main cover or press Esc to exit Focus. With the track panel open, Esc closes the panel first. Space plays or pauses, and ←/→ seek 5 seconds.
+- Lyrics in Focus: click the quotation marks beside Repeat to open Focus with lyrics. The button is available when the current track matches [LRCLIB](https://lrclib.net/). Lyrics can follow words or lines, or appear as plain text. Click a timed line to seek. The lookup uses the current track title, artist and duration.
 - Track panel: click an empty spot of the player or the track title to open or close it (in Focus the panel opens beside the cover, which glides to the middle of the free area). The panel slides in without re-laying out the window, so it stays smooth on large screens.
 - Glass UI in dark and light themes. The current cover is shown as a soft blurred backdrop that can pulse to the beat (based on the track's waveform).
 - Windows integration: media keys and the system media overlay, previous / play-pause / next buttons in the taskbar preview, a tray icon, and a single running instance.

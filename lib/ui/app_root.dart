@@ -1,15 +1,18 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../app/app_services.dart';
 import '../app/session_controller.dart';
 import '../app/ui_state.dart';
+import 'motion.dart';
 import 'screens/likes_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/playlists_screen.dart';
 import 'screens/queue_screen.dart';
 import 'screens/track_screen.dart';
+import 'settings.dart';
 import 'shell.dart';
 import 'theme/tokens.dart';
 
@@ -24,14 +27,42 @@ class ScglowApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       services: services,
-      child: ValueListenableBuilder<ThemeMode>(
-        valueListenable: services.theme,
-        builder: (context, mode, _) => MaterialApp(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([services.theme, services.studio]),
+        builder: (context, _) => MaterialApp(
+          locale: services.studio.locale,
+          supportedLocales: const [Locale('en'), Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           title: 'scglow',
           debugShowCheckedModeBanner: false,
-          theme: buildTheme(AgColors.light),
-          darkTheme: buildTheme(AgColors.night),
-          themeMode: mode,
+          theme: buildTheme(AgColors.light.styled(services.studio)),
+          darkTheme: buildTheme(AgColors.night.styled(services.studio)),
+          themeMode: services.theme.value,
+          builder: (context, child) {
+            services.reduceMotion.applySystem(MediaQuery.disableAnimationsOf(context));
+            return ValueListenableBuilder<UiScale>(
+              valueListenable: services.uiScale,
+              child: MotionScope(notifier: services.reduceMotion, child: child!),
+              builder: (context, scale, navigator) {
+                // Scale the navigator and its overlays together, including hit tests.
+                final media = MediaQuery.of(context);
+                final size = media.size / scale.factor;
+                return FittedBox(
+                  fit: BoxFit.fill,
+                  child: SizedBox.fromSize(
+                    size: size,
+                    child: MediaQuery(
+                      data: media.copyWith(
+                        size: size,
+                        devicePixelRatio: media.devicePixelRatio * scale.factor,
+                      ),
+                      child: navigator!,
+                    ),
+                  ),
+                );
+              },
+            );
+          },
           themeAnimationDuration: Duration.zero,
           home: Material(
             type: MaterialType.transparency,
@@ -146,19 +177,25 @@ class _ShortcutsState extends State<_Shortcuts> {
     final app = AppScope.of(context);
     return Listener(
       onPointerDown: (e) {
+        if (e.buttons == kForwardMouseButton) app.nav.forward();
         if (e.buttons == kBackMouseButton) app.nav.back();
       },
       child: CallbackShortcuts(
         bindings: {
+          const SingleActivator(LogicalKeyboardKey.comma, control: true): () => showSettings(context),
+          const SingleActivator(LogicalKeyboardKey.arrowLeft,alt:true): app.nav.back,
+          const SingleActivator(LogicalKeyboardKey.arrowRight,alt:true): app.nav.forward,
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
               SearchFocus.node?.requestFocus(),
           const SingleActivator(LogicalKeyboardKey.f5): app.library.refresh,
           const SingleActivator(LogicalKeyboardKey.keyR, control: true):
               app.library.refresh,
-          // In Focus the first Esc closes the track panel, the next one Focus.
+          // Escape dismisses a panel before leaving Focus.
           const SingleActivator(LogicalKeyboardKey.escape): () {
             if (app.panel.isOpen) {
               app.panel.close();
+            } else if (app.lyrics.isOpen) {
+              app.lyrics.close();
             } else {
               app.focus.exit();
             }

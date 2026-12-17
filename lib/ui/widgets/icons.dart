@@ -30,6 +30,7 @@ enum AgGlyph {
   refresh,
   repost,
   comment,
+  lyrics,
   more,
   logout,
   sun,
@@ -41,35 +42,49 @@ enum AgGlyph {
 }
 
 class AgIcon extends StatelessWidget {
-  const AgIcon(this.glyph, {super.key, required this.color, this.size = 24});
+  const AgIcon(this.glyph,
+      {super.key, required this.color, this.size = 24, this.glossyHeart = false, this.shadow});
 
   final AgGlyph glyph;
   final Color color;
   final double size;
+  final bool glossyHeart;
+  final Shadow? shadow;
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
         child: CustomPaint(
           size: Size.square(size),
-          painter: AgIconPainter(glyph, color),
+          painter: AgIconPainter(glyph, color, glossyHeart: glossyHeart, shadow: shadow),
         ),
       );
 }
 
 class AgIconPainter extends CustomPainter {
-  AgIconPainter(this.glyph, this.color);
+  AgIconPainter(this.glyph, this.color, {this.glossyHeart = false, this.shadow});
 
   final AgGlyph glyph;
   final Color color;
+  final bool glossyHeart;
+  final Shadow? shadow;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final shadow = this.shadow;
+    if (shadow != null) {
+      canvas.save();
+      canvas.translate(shadow.offset.dx, shadow.offset.dy);
+      _paintGlyph(canvas, size, shadow.toPaint());
+      canvas.restore();
+    }
+    _paintGlyph(canvas, size, Paint()..color = color);
+  }
+
+  void _paintGlyph(Canvas canvas, Size size, Paint fill) {
     final s = size.width;
-    final fill = Paint()
-      ..color = color
-      ..isAntiAlias = true;
     Paint stroke(double w) => Paint()
-      ..color = color
+      ..color = fill.color
+      ..maskFilter = fill.maskFilter
       ..style = PaintingStyle.stroke
       ..strokeWidth = w
       ..isAntiAlias = true;
@@ -101,8 +116,13 @@ class AgIconPainter extends CustomPainter {
         canvas.drawOval(Rect.fromLTRB(s * .18, s * .18, s * .62, s * .62), stroke(1.3));
         line(0.58, 0.58, 0.78, 0.78, 1.3);
       case AgGlyph.heart:
+        if (glossyHeart) {
+          _heartLens(canvas, s);
+          break;
+        }
+        _heart(canvas, s, fill, stroke(1.3), true);
       case AgGlyph.heartOutline:
-        _heart(canvas, s, fill, stroke(1.3), glyph == AgGlyph.heart);
+        _heart(canvas, s, fill, stroke(1.3), false);
       case AgGlyph.play:
         poly([p(.36, .24), p(.36, .76), p(.76, .50)]);
       case AgGlyph.pause:
@@ -129,9 +149,22 @@ class AgIconPainter extends CustomPainter {
         poly([p(.78, .68), p(.66, .60), p(.66, .76)]);
       case AgGlyph.repeat:
       case AgGlyph.repeatOne:
-        canvas.drawOval(Rect.fromLTRB(s * .22, s * .28, s * .78, s * .72), stroke(1.3));
-        poly([p(.70, .22), p(.86, .22), p(.78, .36)]);
-        poly([p(.30, .78), p(.14, .78), p(.22, .64)]);
+        canvas.drawPath(
+          Path()
+            ..moveTo(s * .20, s * .48)
+            ..quadraticBezierTo(s * .20, s * .29, s * .39, s * .29)
+            ..lineTo(s * .79, s * .29)
+            ..moveTo(s * .69, s * .19)
+            ..lineTo(s * .79, s * .29)
+            ..lineTo(s * .69, s * .39)
+            ..moveTo(s * .80, s * .52)
+            ..quadraticBezierTo(s * .80, s * .71, s * .61, s * .71)
+            ..lineTo(s * .21, s * .71)
+            ..moveTo(s * .31, s * .61)
+            ..lineTo(s * .21, s * .71)
+            ..lineTo(s * .31, s * .81),
+          stroke(1.25)..strokeCap = StrokeCap.round,
+        );
         if (glyph == AgGlyph.repeatOne) {
           final tp = TextPainter(
             text: TextSpan(
@@ -218,6 +251,13 @@ class AgIconPainter extends CustomPainter {
               ..quadraticBezierTo(s * .14, s * .20, s * .28, s * .20)
               ..close(),
             stroke(1.3)..strokeJoin = StrokeJoin.round);
+      case AgGlyph.lyrics:
+        for (final x in const [0.21, 0.56]) {
+          poly([
+            p(x + .21, .24), p(x + .12, .48), p(x + .25, .48),
+            p(x + .25, .75), p(x, .75), p(x, .47), p(x + .11, .24),
+          ]);
+        }
       case AgGlyph.more:
         for (final dx in const [.28, .50, .72]) {
           canvas.drawCircle(p(dx, .50), s * .06, fill);
@@ -307,7 +347,36 @@ class AgIconPainter extends CustomPainter {
     }
   }
 
+  void _heartLens(Canvas canvas, double s) {
+    final path = Path()
+      ..moveTo(s * .50, s * .81)
+      ..cubicTo(s * .38, s * .69, s * .14, s * .55, s * .14, s * .37)
+      ..cubicTo(s * .14, s * .17, s * .39, s * .14, s * .50, s * .32)
+      ..cubicTo(s * .61, s * .14, s * .86, s * .17, s * .86, s * .37)
+      ..cubicTo(s * .86, s * .55, s * .62, s * .69, s * .50, s * .81)
+      ..close();
+    canvas.drawPath(path, Paint()
+      ..color = const Color(0x76FF2947)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+    canvas.drawPath(path, Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(-0.45, -0.6),
+        radius: 1.05,
+        colors: [Color(0xFFFF9CAB), Color(0xFFFF4567), Color(0xFF9E0B22)],
+        stops: [0, 0.30, 1],
+      ).createShader(path.getBounds()));
+    canvas.drawPath(path, Paint()
+      ..color = const Color(0xBBFF8D90)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.65);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(s * .33, s * .29), width: 2.7, height: 1.1),
+      Paint()..color = const Color(0xCAFFFFFF),
+    );
+  }
+
   @override
   bool shouldRepaint(AgIconPainter old) =>
-      old.glyph != glyph || old.color != color;
+      old.glyph != glyph || old.color != color ||
+      old.glossyHeart != glossyHeart || old.shadow != shadow;
 }

@@ -33,6 +33,7 @@ class TrayPlugin {
   HWND window_;
   UINT taskbar_created_;
   bool playing_ = false;
+  bool russian_ = false;
   bool has_track_ = false;
   std::wstring title_;
   std::wstring artist_;

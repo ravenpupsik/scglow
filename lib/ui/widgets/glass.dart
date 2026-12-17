@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../motion.dart';
 import '../theme/tokens.dart';
 import 'track_row.dart';
 
@@ -53,7 +54,7 @@ class _SmokeBackgroundState extends State<SmokeBackground> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _reduce = MotionScope.reduced(context);
     _sync();
   }
 
@@ -213,12 +214,14 @@ class GroupCard extends StatelessWidget {
     required this.child,
     this.radius = Dp.rCard,
     this.maxHeight,
+    this.footer,
   });
 
   final double contentHeight;
   final Widget child;
   final double radius;
   final double? maxHeight;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -236,7 +239,14 @@ class GroupCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(radius - 1),
               child: _CardOverflow(
                 overflow: overflow,
-                child: overflow ? BottomFade(child: child) : child,
+                child: footer == null
+                    ? (overflow ? BottomFade(child: child) : child)
+                    : Column(
+                        children: [
+                          Expanded(child: overflow ? BottomFade(child: child) : child),
+                          footer!,
+                        ],
+                      ),
               ),
             ),
           ),
@@ -339,7 +349,7 @@ class FrostedGlass extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        filter: ui.ImageFilter.blur(sigmaX: c.blur, sigmaY: c.blur),
         child: Container(
           width: width,
           padding: padding,

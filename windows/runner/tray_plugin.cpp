@@ -100,11 +100,13 @@ void TrayPlugin::ShowMenu() {
   AppendMenu(menu, MF_STRING | MF_GRAYED, 0, EscapeAmp(header).c_str());
   AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
   UINT track_flags = MF_STRING | (has_track_ ? 0 : MF_GRAYED);
-  AppendMenu(menu, track_flags, kCmdToggle, playing_ ? L"Pause" : L"Play");
-  AppendMenu(menu, track_flags, kCmdNext, L"Next");
-  AppendMenu(menu, MF_STRING, kCmdShow, L"Show");
+  AppendMenu(menu, track_flags, kCmdToggle,
+             russian_ ? (playing_ ? L"\u041f\u0430\u0443\u0437\u0430" : L"\u0421\u043b\u0443\u0448\u0430\u0442\u044c")
+                      : (playing_ ? L"Pause" : L"Play"));
+  AppendMenu(menu, track_flags, kCmdNext, russian_ ? L"\u0414\u0430\u043b\u0435\u0435" : L"Next");
+  AppendMenu(menu, MF_STRING, kCmdShow, russian_ ? L"\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c" : L"Show");
   AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenu(menu, MF_STRING, kCmdQuit, L"Quit");
+  AppendMenu(menu, MF_STRING, kCmdQuit, russian_ ? L"\u0412\u044b\u0439\u0442\u0438" : L"Quit");
 
   POINT pt;
   GetCursorPos(&pt);
@@ -156,6 +158,7 @@ void TrayPlugin::HandleMethodCall(
   if (call.method_name() == "update") {
     if (auto map = std::get_if<flutter::EncodableMap>(call.arguments())) {
       playing_ = BoolArg(*map, "playing");
+      russian_ = BoolArg(*map, "russian");
       has_track_ = BoolArg(*map, "hasTrack");
       title_ = Widen(StringArg(*map, "title"));
       artist_ = Widen(StringArg(*map, "artist"));

@@ -1,11 +1,15 @@
+import 'settings.dart';
+import 'strings.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/app_services.dart';
 import '../app/update_controller.dart';
+import '../core/lyrics.dart';
 import '../core/update_check.dart';
 import '../app/ui_state.dart';
 import 'cover_scene.dart';
+import 'focus_lyrics.dart';
 import 'focus_view.dart';
 import 'player_dock.dart';
 import 'theme/tokens.dart';
@@ -35,7 +39,7 @@ class WindowFrame extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: app.window.maximized,
       builder: (context, max, child) => Container(
-        color: c.bg,
+        color: scene == null ? c.bg : null,
         foregroundDecoration: max
             ? null
             : BoxDecoration(
@@ -47,8 +51,15 @@ class WindowFrame extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            child: CoverBackground(scene: scene, glow: glow),
+          ValueListenableBuilder<bool>(
+            valueListenable: app.translucentWindow,
+            builder: (context, translucent, background) => Opacity(
+              opacity: scene != null && translucent ? (c.isNight ? 0.95 : 0.94) : 1,
+              child: background,
+            ),
+            child: RepaintBoundary(
+              child: CoverBackground(scene: scene, glow: glow),
+            ),
           ),
           child,
         ],
@@ -72,6 +83,7 @@ class LoginBar extends StatelessWidget {
       child: const Row(
         children: [
           Expanded(child: DragZone()),
+          SettingsButton(),
           WindowButtons(height: Dp.loginBar - 1),
         ],
       ),
@@ -107,11 +119,11 @@ class LogoutDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Log out?', style: AgType.ui(16, c.ink, weight: 600)),
+              Text(context.tr('Log out?'), style: AgType.ui(16, c.ink, weight: 600)),
               const SizedBox(height: 8),
               Text(
-                "You'll need to sign in with SoundCloud again. "
-                'Local likes stay on this computer.',
+                context.tr("You'll need to sign in with SoundCloud again. "
+                'Local likes stay on this computer.'),
                 style: AgType.ui(11, c.artist).copyWith(height: 1.4),
               ),
               const SizedBox(height: 16),
@@ -202,15 +214,15 @@ class UpdateDialog extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: AgType.ui(16, c.ink, weight: 600)),
+                  Text(context.tr(title), style: AgType.ui(16, c.ink, weight: 600)),
                   const SizedBox(height: 8),
                   Text(
-                    'Current version ${u.current.label}',
+                    context.tr('Current version ${u.current.label}'),
                     style: AgType.ui(11, c.artist),
                   ),
                   if (body.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text(body, style: AgType.ui(12, c.ink).copyWith(height: 1.4)),
+                    Text(context.tr(body), style: AgType.ui(12, c.ink).copyWith(height: 1.4)),
                   ],
                   if (notes.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -289,10 +301,10 @@ class UpdateConfirmDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Update now?', style: AgType.ui(16, c.ink, weight: 600)),
+              Text(context.tr('Update now?'), style: AgType.ui(16, c.ink, weight: 600)),
               const SizedBox(height: 8),
               Text(
-                'A track is playing. Playback will stop while the update is installed.',
+                context.tr('A track is playing. Playback will stop while the update is installed.'),
                 style: AgType.ui(11, c.artist).copyWith(height: 1.4),
               ),
               const SizedBox(height: 16),
@@ -353,7 +365,7 @@ class SnackbarHost extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(m.text, style: AgType.ui(13, c.ink, weight: 450)),
+                  Text(context.tr(m.text), style: AgType.ui(13, c.ink, weight: 450)),
                   if (m.action != null) ...[
                     Text('   ·   ', style: AgType.ui(13, c.muted, weight: 450)),
                     MouseRegion(
@@ -364,7 +376,7 @@ class SnackbarHost extends StatelessWidget {
                           m.onAction?.call();
                         },
                         child: Text(
-                          m.action!,
+                          context.tr(m.action!),
                           style: AgType.ui(13, c.ink, weight: 650),
                         ),
                       ),
@@ -404,6 +416,19 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     duration: FocusGeo.enter,
     reverseDuration: FocusGeo.exit,
   );
+  late final AnimationController _focusHide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    reverseDuration: const Duration(milliseconds: 190),
+  );
+  late final AnimationController _lyricsAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 350),
+  );
+  TrackLyrics? _shownLyrics;
+  Timer? _focusIdle;
+  bool _pointerOverBar = false;
+  bool _barHasFocus = false;
   late final Animation<double> _glowFade = CurvedAnimation(
     parent: _focusAnim,
     curve: FocusGeo.glowInterval,
@@ -417,11 +442,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   bool get _wantOpen =>
       (_app?.panel.isOpen ?? false) && _app?.player.current != null;
 
-  bool get _reduce {
-    final system = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    _app?.reduceMotion.applySystem(system);
-    return _app?.reduceMotion.value ?? system;
-  }
+  bool get _reduce => _app?.reduceMotion.value ?? false;
 
   @override
   void initState() {
@@ -443,26 +464,93 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     }
     if (app != _app) {
       _barCache = null;
-      _app?.panel.removeListener(_sync);
+      _focusIdle?.cancel();
+      _pointerOverBar = false;
+      _barHasFocus = false;
+      _focusHide.value = 0;
+      _app?.panel.removeListener(_onPanelChanged);
       _app?.player.removeListener(_sync);
       _app?.focus.removeListener(_syncFocus);
+      _app?.lyrics.removeListener(_onLyricsChanged);
       _app?.reduceMotion.removeListener(_onReduce);
       _app?.updates.onSilentOffer = null;
       _app = app;
-      app.panel.addListener(_sync);
+      app.panel.addListener(_onPanelChanged);
       app.player.addListener(_sync);
       app.focus.addListener(_syncFocus);
+      app.lyrics.addListener(_onLyricsChanged);
       app.reduceMotion.addListener(_onReduce);
       app.updates.onSilentOffer = _onSilentOffer;
       _anim.value = _wantOpen ? 1 : 0;
       _focusAnim.value = app.focus.isOn ? 1 : 0;
       _chromeOffstage = app.focus.isOn;
+      _shownLyrics = app.lyrics.lyrics;
+      _lyricsAnim.value = app.lyrics.isOpen ? 1 : 0;
+      _updateFocusControls();
     }
     _preload();
   }
 
   void _onReduce() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      if (_reduce && _focusHide.isAnimating) {
+        _focusHide.value = _focusHide.status == AnimationStatus.reverse ? 0 : 1;
+      }
+      if (_reduce && _lyricsAnim.isAnimating) {
+        _lyricsAnim.value = _app?.lyrics.isOpen == true ? 1 : 0;
+      }
+      setState(() {});
+    }
+  }
+
+  void _onPanelChanged() {
+    _sync();
+    _updateFocusControls();
+  }
+
+  void _onLyricsChanged() {
+    final lyrics = _app!.lyrics;
+    // Keep the outgoing text until its pane has faded out, including on skip.
+    _shownLyrics = lyrics.lyrics ?? _shownLyrics;
+    final target = lyrics.isOpen ? 1.0 : 0.0;
+    if (_lyricsAnim.value != target || _lyricsAnim.isAnimating) {
+      _lyricsAnim.animateTo(
+        target,
+        duration: _reduce ? Duration.zero : const Duration(milliseconds: 350),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+  }
+
+  void _onFocusPointer(PointerEvent event) {
+    if (_app?.focus.isOn == true) _updateFocusControls();
+  }
+
+  void _updateFocusControls() {
+    final app = _app;
+    _focusIdle?.cancel();
+    if (app == null) return;
+    if (_focusHide.value > 0 || _focusHide.isAnimating) {
+      if (_reduce) {
+        _focusHide.value = 0;
+      } else if (_focusHide.status != AnimationStatus.reverse) {
+        _focusHide.reverse();
+      }
+    }
+    if (!app.focus.isOn ||
+        _focusAnim.status != AnimationStatus.completed ||
+        app.panel.isOpen ||
+        _pointerOverBar ||
+        _barHasFocus) {
+      return;
+    }
+    _focusIdle = Timer(const Duration(seconds: 3), () {
+      if (_reduce) {
+        _focusHide.value = 1;
+      } else {
+        _focusHide.forward();
+      }
+    });
   }
 
   void _preload() {
@@ -498,13 +586,24 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final target = _wantOpen ? 1.0 : 0.0;
     final v = _focusAnim.value;
     if (target == 1 && ((app.focus.isOn && v < 1) || (v > 0 && v < 1))) return;
-    if ((_anim.value - target).abs() < 1e-6 && !_anim.isAnimating) return;
-    if (_reduce) {
-      _anim.animateTo(target, duration: FocusGeo.reduced, curve: Curves.linear);
-    } else if (target == 1) {
-      _anim.animateTo(1, duration: FocusGeo.panelOpen * (1 - _anim.value), curve: Curves.easeOutCubic);
+    if (_anim.isAnimating) {
+      if ((_anim.status == AnimationStatus.forward) == _wantOpen) return;
+    } else if ((_anim.value - target).abs() < 1e-6) {
+      return;
+    }
+    final reduce = _reduce;
+    if (_wantOpen) {
+      _anim.animateTo(
+        1,
+        duration: (reduce ? FocusGeo.reduced : FocusGeo.panelOpen * app.studio.timeFactor) * (1 - _anim.value),
+        curve: reduce ? Curves.linear : Curves.easeOutCubic,
+      );
     } else {
-      _anim.animateTo(0, duration: FocusGeo.panelClose * _anim.value, curve: Curves.easeInCubic);
+      _anim.animateBack(
+        0,
+        duration: (reduce ? FocusGeo.reduced : FocusGeo.panelClose * app.studio.timeFactor) * _anim.value,
+        curve: reduce ? Curves.linear : Curves.easeInCubic,
+      );
     }
   }
 
@@ -517,12 +616,13 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       return;
     }
     _driveFocus(on);
+    _updateFocusControls();
   }
 
   void _driveFocus(bool on) {
     final reduce = _reduce;
-    final enter = reduce ? FocusGeo.reduced : FocusGeo.enter;
-    final exit = reduce ? FocusGeo.reduced : FocusGeo.exit;
+    final enter = reduce ? FocusGeo.reduced : FocusGeo.enter * (_app?.studio.timeFactor ?? 1);
+    final exit = reduce ? FocusGeo.reduced : FocusGeo.exit * (_app?.studio.timeFactor ?? 1);
     _focusAnim
       ..duration = enter
       ..reverseDuration = exit;
@@ -537,13 +637,13 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   // Offstage and TickerMode come off first; the reverse starts a frame later.
   void _exitFocus(Duration exit) {
     void run() {
-      _focusAnim.animateTo(0, duration: exit * _focusAnim.value);
+      _focusAnim.animateBack(0, duration: exit * _focusAnim.value);
     }
 
     if (_chromeOffstage) {
       setState(() => _chromeOffstage = false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) run();
+        if (mounted && !(_app?.focus.isOn ?? false)) run();
       });
     } else {
       run();
@@ -557,6 +657,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
         (_app?.focus.isOn ?? false)) {
       if (!_chromeOffstage) setState(() => _chromeOffstage = true);
       _drivePanel();
+      _updateFocusControls();
     }
     if (status == AnimationStatus.dismissed) {
       if (_chromeOffstage) setState(() => _chromeOffstage = false);
@@ -593,13 +694,17 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   @override
   void dispose() {
     _focusAnim.removeStatusListener(_onFocusStatus);
-    _app?.panel.removeListener(_sync);
+    _focusIdle?.cancel();
+    _app?.panel.removeListener(_onPanelChanged);
     _app?.player.removeListener(_sync);
     _app?.focus.removeListener(_syncFocus);
+    _app?.lyrics.removeListener(_onLyricsChanged);
     _app?.reduceMotion.removeListener(_onReduce);
     _app?.updates.onSilentOffer = null;
     _anim.dispose();
     _focusAnim.dispose();
+    _focusHide.dispose();
+    _lyricsAnim.dispose();
     _scene?.dispose();
     super.dispose();
   }
@@ -625,7 +730,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     return WindowFrame(
       scene: _scene,
       glow: glowAnim,
-      child: CoverSceneHost(
+      child: _focusActivity(CoverSceneHost(
         scene: _scene!,
         child: FocusMotion(
           focus: _focusAnim,
@@ -642,7 +747,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                   builder: (context, _) {
                     final maxCol = app.nav.route is TrackRoute ? Dp.trackColumn : Dp.column;
                     return AnimatedBuilder(
-                      animation: Listenable.merge([_anim, _focusAnim, app.focus]),
+                      animation: Listenable.merge([
+                        _anim, _focusAnim, _focusHide, _lyricsAnim,
+                        app.focus, app.lyrics,
+                      ]),
                       builder: (context, _) {
                         final g = PanelGeo(size, _anim.value, maxColumn: maxCol);
                         final shown = _anim.value > 0;
@@ -659,18 +767,41 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         // the chrome, and stays there until the exit has finished.
                         final raised = inFocus || app.focus.isOn;
                         final normalW = PlayerGeo.width(size.width);
-                        final barW = inFocus ? lay.capWidth : normalW;
+                        final barT = reduce ? (inFocus ? 1.0 : 0.0) : heroT;
+                        final barW = normalW + (lay.capWidth - normalW) * barT;
                         final restRect = CoverBackground.coverRect(size);
-                        final coverRect = reduce ? lay.cover : Rect.lerp(restRect, lay.cover, heroT)!;
+                        final hidden = Curves.easeInOutCubic.transform(_focusHide.value) * v;
+                        final normalCoverRect = reduce
+                            ? lay.cover
+                            : Rect.lerp(restRect, lay.cover, heroT)!.shift(
+                                Offset(0, (size.height / 2 - lay.cover.center.dy) * hidden),
+                              );
                         final restRadius =
                             restRect.width * (1 - 2 * CoverArt.inset) * CoverArt.corner;
                         final coverRadius = reduce
                             ? FocusGeo.radius
                             : restRadius + (FocusGeo.radius - restRadius) * heroT;
-                        final capY = restCap.top + (lay.capsule.top - restCap.top) * heroT;
-                        final capPos = reduce
-                            ? (inFocus ? lay.capsule.topLeft : restCap.topLeft)
-                            : Offset(inFocus ? lay.capsule.left : restCap.left, inFocus ? capY : restCap.top);
+                        final normalCapPos = Offset.lerp(restCap.topLeft, lay.capsule.topLeft, barT)!;
+                        final lyricsT = _lyricsAnim.value * v;
+                        final lyricsBarTop = size.height - Dp.playerH - Dp.playerBottom;
+                        final lyricsLayout = lyricsT > 0
+                            ? FocusLyricsLayout(
+                                size,
+                                bottom: lyricsBarTop - 16 +
+                                    hidden * (Dp.playerH + Dp.playerBottom - 12),
+                                maxCover: lay.side,
+                              )
+                            : null;
+                        final coverRect = lyricsLayout == null
+                            ? normalCoverRect
+                            : Rect.lerp(normalCoverRect, lyricsLayout.cover, lyricsT)!;
+                        final capPos = Offset(
+                          normalCapPos.dx,
+                          normalCapPos.dy + (lyricsBarTop - normalCapPos.dy) * lyricsT,
+                        );
+                        final sidesOpacity = app.lyrics.isOpen && _focusAnim.isAnimating
+                            ? 0.0
+                            : (1 - hidden) * (1 - _lyricsAnim.value) * (1 - _anim.value);
 
                         Widget chrome = Column(
                           children: [
@@ -737,7 +868,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                               radius: coverRadius,
                               glowOpacity: glowT,
                               sharp: heroT,
-                              sides: inFocus && !shown && lay.sidesFit ? 1 : 0,
+                              sides: inFocus && lay.sidesFit ? sidesOpacity : 0,
                               blur: reduce ? null : CoverBlur(scene: scene),
                               onTap: app.focus.toggle,
                             ),
@@ -755,15 +886,21 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             ),
                           ),
                         );
-                        final sides = inFocus && !shown && lay.sidesFit
+                        final sides = inFocus && !shown && lay.sidesFit && sidesOpacity > 0
                             ? [
                                 for (final left in [true, false])
                                   Positioned.fromRect(
                                     key: ValueKey(left ? 'focus-prev' : 'focus-next'),
                                     rect: FocusLayout.sideRect(coverRect, left: left),
-                                    child: FocusSide(
-                                      player: app.player,
-                                      previous: left,
+                                    child: IgnorePointer(
+                                      ignoring: hidden > 0 || lyricsT > 0 || v < 1,
+                                      child: Opacity(
+                                        opacity: sidesOpacity,
+                                        child: FocusSide(
+                                          player: app.player,
+                                          previous: left,
+                                        ),
+                                      ),
                                     ),
                                   ),
                               ]
@@ -774,12 +911,36 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         final capsule = Positioned(
                           key: const ValueKey('capsule'),
                           left: capPos.dx,
-                          top: capPos.dy,
+                          top: capPos.dy + (reduce ? 0 : 34 * hidden),
                           width: barW,
                           height: Dp.playerH,
-                          child: reduce && inFocus && v < 1
-                              ? Opacity(opacity: v, child: _bar(app, barW))
-                              : _bar(app, barW),
+                          child: IgnorePointer(
+                            ignoring: hidden == 1,
+                            child: ExcludeFocus(
+                              excluding: hidden == 1,
+                              child: Opacity(
+                                opacity: (1 - hidden) * (reduce && inFocus ? v : 1),
+                                child: Focus(
+                                  canRequestFocus: false,
+                                  onFocusChange: (focused) {
+                                    _barHasFocus = focused;
+                                    if (app.focus.isOn) _updateFocusControls();
+                                  },
+                                  child: MouseRegion(
+                                    onEnter: (_) {
+                                      _pointerOverBar = true;
+                                      if (app.focus.isOn) _updateFocusControls();
+                                    },
+                                    onExit: (_) {
+                                      _pointerOverBar = false;
+                                      if (app.focus.isOn) _updateFocusControls();
+                                    },
+                                    child: _bar(app, barW),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         );
                         final capsuleGhost = reduce && inFocus && v < 1
                             ? Positioned(
@@ -797,6 +958,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                               )
                             : null;
 
+                        final panelFocus = reduce ? v : Curves.easeInOutCubic.transform(v);
+                        final scrimOpacity = _anim.value *
+                            ((g.overlay ? 1 - panelFocus : 0) + (lay.overlay ? panelFocus : 0));
                         Widget? panelLayer;
                         if (shown) {
                           panelLayer = Positioned(
@@ -810,13 +974,14 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                               child: RepaintBoundary(
                                 child: TrackPanelView(
                                   narrow: size.width <= Dp.panelBreakpoint,
-                                  inFocus: inFocus,
+                                  focusProgress: panelFocus,
                                 ),
                               ),
                             ),
                           );
                         }
 
+                        final lyrics = _shownLyrics;
                         return Stack(
                           children: [
                             if (!raised && showRestBlur) restBlur,
@@ -827,22 +992,24 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                 child: DragZone(doubleTap: false),
                               ),
                             chrome,
-                            if (shown && ((inFocus && lay.overlay) || (!inFocus && g.overlay)))
+                            if (scrimOpacity > 0)
                               Positioned(
                                 key: const ValueKey('panel-scrim'),
                                 left: 0,
                                 right: 0,
-                                top: inFocus ? 0 : Dp.topBar,
+                                top: Dp.topBar * (1 - panelFocus),
                                 bottom: 0,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: app.panel.close,
                                   child: Opacity(
-                                    opacity: _anim.value,
+                                    opacity: scrimOpacity,
                                     child: ColoredBox(
-                                      color: inFocus
-                                          ? FocusGeo.overlayScrim
-                                          : AgColors.of(context).panelScrim,
+                                      color: Color.lerp(
+                                        AgColors.of(context).panelScrim,
+                                        FocusGeo.overlayScrim,
+                                        panelFocus,
+                                      )!,
                                     ),
                                   ),
                                 ),
@@ -850,11 +1017,43 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             if (raised && showRestBlur) restBlur,
                             ...sides,
                             if (raised && showHero) hero,
+                            if (lyricsLayout != null && lyrics != null)
+                              Positioned.fromRect(
+                                key: const ValueKey('focus-lyrics'),
+                                rect: lyricsLayout.text,
+                                child: IgnorePointer(
+                                  ignoring: !app.lyrics.isOpen,
+                                  child: ExcludeFocus(
+                                    excluding: !app.lyrics.isOpen,
+                                    child: Opacity(
+                                      opacity: lyricsT,
+                                      child: RepaintBoundary(
+                                        child: AnimatedSwitcher(
+                                          duration: reduce ? Duration.zero : FocusGeo.textSwap,
+                                          child: FocusLyrics(
+                                            key: ObjectKey(lyrics),
+                                            lyrics: lyrics,
+                                            player: app.player,
+                                            reduceMotion: reduce,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ?capsuleGhost,
                             capsule,
                             ?panelLayer,
                             buttons,
                             const SnackbarHost(key: ValueKey('snackbar')),
+                            if (app.focus.isOn && hidden == 1)
+                              const Positioned.fill(
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.none,
+                                  hitTestBehavior: HitTestBehavior.translucent,
+                                ),
+                              ),
                           ],
                         );
                       },
@@ -865,7 +1064,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
+
+  Widget _focusActivity(Widget child) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerHover: _onFocusPointer,
+    onPointerDown: _onFocusPointer,
+    onPointerMove: _onFocusPointer,
+    onPointerSignal: _onFocusPointer,
+    child: child,
+  );
 }

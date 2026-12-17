@@ -1,3 +1,5 @@
+import 'strings.dart';
+import 'settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,8 +7,10 @@ import '../app/app_services.dart';
 import '../app/ui_state.dart';
 import 'shell.dart' show confirmLogout, showUpdateDialog;
 import 'focus_view.dart';
+import 'motion.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
+import 'widgets/buttons.dart';
 import 'widgets/glass.dart';
 import 'widgets/icons.dart';
 import 'widgets/interactive.dart';
@@ -42,10 +46,16 @@ class TopBar extends StatelessWidget {
         builder: (context, box) {
           final w = box.maxWidth;
           const avR = _winW + 10;
+          const searchRight = avR + Dp.avatar + 46;
+          final centeredTabs = (w - Dp.tabsW) / 2;
+          final searchWidth = (centeredTabs - searchRight - 12)
+              .clamp(w < 620 ? 96.0 : 120.0, Dp.searchW);
+          final tabsLeft = centeredTabs
+              .clamp(0.0, (w - searchRight - searchWidth - Dp.tabsW - 12).clamp(0.0, w));
           return Stack(
             children: [
               const Positioned.fill(child: DragZone()),
-              const Positioned(
+              if (w >= 765) const Positioned(
                 left: 20,
                 top: 0,
                 bottom: 0,
@@ -55,15 +65,19 @@ class TopBar extends StatelessWidget {
                 ),
               ),
               Positioned(
-                left: (w - Dp.tabsW) / 2,
+                left: tabsLeft,
                 top: (Dp.topBar - Dp.tabsH) / 2,
                 child: const FocusChrome(layer: FocusChromeLayer.tabs, child: NavTabs()),
               ),
-              const Positioned(
-                right: avR + Dp.avatar + 10,
+              Positioned(
+                right: searchRight,
                 top: (Dp.topBar - Dp.searchH) / 2,
-                width: Dp.searchW,
-                child: FocusChrome(layer: FocusChromeLayer.brand, child: SearchField()),
+                width: searchWidth,
+                child: const FocusChrome(layer: FocusChromeLayer.brand, child: SearchField()),
+              ),
+              Positioned(
+                right: avR + Dp.avatar + 4, top: (Dp.topBar-36)/2,
+                child: FocusChrome(layer: FocusChromeLayer.brand, child: SettingsButton()),
               ),
               const Positioned(
                 right: avR,
@@ -159,40 +173,41 @@ class NavTabs extends StatelessWidget {
           () => app.nav.go(const PlaylistsRoute()),
           () => app.nav.go(const QueueRoute()),
         ];
-        int? divider;
-        if (sel == 0) divider = 2;
-        if (sel == 2) divider = 1;
         return Container(
           width: Dp.tabsW,
           height: Dp.tabsH,
-          decoration: c.card(radius: Dp.tabsH / 2),
+          decoration: c.card(fill: c.pillFill, radius: Dp.tabsH / 2),
           child: Stack(
             children: [
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOut,
+                duration: MotionScope.duration(context, 215),
+                curve: Curves.easeOutCubic,
                 left: leftOf(sel) - 1,
                 top: _inset - 1,
                 width: widths[sel],
                 height: Dp.tabsH - 2 * _inset,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: c.tabThumb,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.alphaBlend(
+                          Colors.white.withValues(alpha: c.isNight ? 0.16 : 0.55),
+                          c.tabThumb,
+                        ),
+                        c.tabThumb,
+                      ],
+                    ),
                     borderRadius: BorderRadius.circular(Dp.tabsH / 2),
                     border: Border.all(color: c.tabThumbRim),
                   ),
                 ),
               ),
-              if (divider != null)
-                Positioned(
-                  left: leftOf(divider) - 1.5,
-                  top: 9,
-                  bottom: 9,
-                  width: 1,
-                  child: ColoredBox(color: c.tabDivider),
-                ),
               for (var i = 0; i < 3; i++)
-                Positioned(
+                AnimatedPositioned(
+                  duration: MotionScope.duration(context, 215),
+                  curve: Curves.easeOutCubic,
                   left: leftOf(i) - 1,
                   top: _inset - 1,
                   width: widths[i],
@@ -204,7 +219,7 @@ class NavTabs extends StatelessWidget {
                       radius: Dp.tabsH / 2,
                       child: Center(
                         child: Text(
-                          _labels[i],
+                          context.tr(_labels[i]),
                           style: i == sel
                               ? AgType.ui(13, c.ink, weight: 600)
                               : AgType.ui(
@@ -267,6 +282,7 @@ class _SearchFieldState extends State<SearchField> {
   @override
   void dispose() {
     _nav?.query.removeListener(_sync);
+    if (identical(SearchFocus.node, _focus)) SearchFocus.node = null;
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -275,41 +291,66 @@ class _SearchFieldState extends State<SearchField> {
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
-    return Container(
-      height: Dp.searchH,
-      decoration: c.tile(radius: Dp.searchH / 2),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 7,
-            top: 3,
-            child: AgIcon(AgGlyph.search, color: c.muted, size: 20),
+    return LayoutBuilder(builder: (context, constraints) => ListenableBuilder(
+      listenable: Listenable.merge([_controller, _focus]),
+      builder: (context, _) {
+        final hasQuery = _controller.text.isNotEmpty;
+        return Container(
+          height: Dp.searchH,
+          padding: const EdgeInsets.only(left: 9, right: 7),
+          decoration: BoxDecoration(
+            color: c.pillFill,
+            borderRadius: BorderRadius.circular(Dp.searchH / 2),
+            border: Border.all(color: _focus.hasFocus ? c.focus : c.rim),
           ),
-          Positioned(
-            left: 29,
-            right: 10,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: TextField(
-                controller: _controller,
-                focusNode: _focus,
-                onChanged: (v) => AppScope.of(context).nav.query.value = v,
-                cursorHeight: 14,
-                cursorWidth: 1.2,
-                style: AgType.ui(12, c.ink, weight: 500),
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                  hintText: 'Search',
-                  hintStyle: AgType.ui(12, c.muted),
+          child: Row(
+            children: [
+              AgIcon(AgGlyph.search, color: _focus.hasFocus ? c.ink2 : c.muted, size: 20),
+              const SizedBox(width: 5),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _focus.requestFocus,
+                  child: Center(
+                    child: TextField(
+                      controller: _controller,
+                      focusNode: _focus,
+                      onChanged: (v) => _nav?.query.value = v,
+                      cursorHeight: 14,
+                      cursorWidth: 1.2,
+                      style: AgType.ui(13, c.ink, weight: 500),
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        border: InputBorder.none,
+                        hintText: context.tr('Search library'),
+                        hintStyle: AgType.ui(12, c.muted),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              if (hasQuery)
+                IconBtn(
+                  glyph: AgGlyph.close,
+                  color: c.ink2,
+                  size: 24,
+                  iconSize: 18,
+                  semanticLabel: 'Clear search',
+                  onTap: () {
+                    _nav?.query.value = '';
+                    _focus.requestFocus();
+                  },
+                )
+              else if (constraints.maxWidth >= 202 && !_focus.hasFocus)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, right: 2),
+                  child: Text(context.tr('Ctrl+F'), style: AgType.ui(10, c.muted)),
+                ),
+            ],
           ),
-        ],
-      ),
-    );
+        );
+      },
+    ));
   }
 }
 
@@ -322,14 +363,19 @@ class AvatarButton extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
-    final at = box.localToGlobal(Offset(box.size.width, box.size.height + 6));
+    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final at = box.localToGlobal(
+      Offset(box.size.width, box.size.height + 6),
+      ancestor: overlay,
+    );
     final choice = await showMenu<String>(
       context: context,
+      popUpAnimationStyle: MotionScope.menu(context),
       position: RelativeRect.fromLTRB(
         at.dx - AvatarMenu.width,
         at.dy,
-        at.dx,
-        at.dy,
+        overlay.size.width - at.dx,
+        overlay.size.height - at.dy,
       ),
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -402,7 +448,8 @@ class AvatarMenu extends PopupMenuEntry<String> {
   static const _pad = 6.0;
 
   @override
-  double get height => _pad * 2 + 28 + 3 * 30 + 9 + 36 * 2 + _hintH + 9 + 22 + 32 + 9 + 32;
+  double get height => _pad * 2 + 28 + 3 * 30 + 9 + 28 + 30 + 9 +
+      36 * 4 + _hintH + 9 + 22 + 32 + 9 + 32;
 
   static const _hintH = 30.0;
 
@@ -420,15 +467,15 @@ class _AvatarMenuState extends State<AvatarMenu> {
     final c = AgColors.of(context);
     Widget row(double h, Widget child, VoidCallback onTap) => Interactive(
       onTap: onTap,
-      builder: (context, s) => Container(
+      builder: (context, s) => AnimatedContainer(
+        duration: MotionScope.duration(context, 125),
+        curve: Curves.easeOutCubic,
         height: h,
         padding: const EdgeInsets.only(left: 10, right: 8),
-        decoration: s.hovered || s.focused || s.pressed
-            ? BoxDecoration(
-                color: s.pressed ? c.pressed : c.hover,
-                borderRadius: BorderRadius.circular(6),
-              )
-            : null,
+        decoration: BoxDecoration(
+          color: s.pressed ? c.pressed : s.hovered || s.focused ? c.hover : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
         child: child,
       ),
     );
@@ -443,7 +490,10 @@ class _AvatarMenuState extends State<AvatarMenu> {
         horizontal: AvatarMenu._pad,
       ),
       child: ListenableBuilder(
-        listenable: Listenable.merge([app.theme, app.tint, app.pulse, app.reduceMotion, app.updates]),
+        listenable: Listenable.merge([
+          app.theme, app.uiScale, app.translucentWindow, app.tint, app.pulse,
+          app.reduceMotion, app.updates,
+        ]),
         builder: (context, _) {
           final mode = app.theme.value;
           Widget themeRow(ThemeMode m, String label) => row(
@@ -452,46 +502,92 @@ class _AvatarMenuState extends State<AvatarMenu> {
               children: [
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(label, style: AgType.ui(13, c.ink, weight: 500)),
+                  child: Text(context.tr(label), style: AgType.ui(13, c.ink, weight: 500)),
                 ),
                 if (mode == m) AgIcon(AgGlyph.check, color: c.ink, size: 16),
               ],
             ),
-            () => app.theme.set(m),
+            (){
+              if (app.studio['background']>=0) app.studio.set('background',-1);
+              app.theme.set(m);
+            },
           );
           Widget toggle(String label, BoolPref pref) => row(
             36,
             Row(
               children: [
                 Expanded(
-                  child: Text(label, style: AgType.ui(13, c.ink, weight: 500)),
+                  child: Text(context.tr(label), style: AgType.ui(13, c.ink, weight: 500)),
                 ),
                 GlassSwitch(value: pref.value),
               ],
             ),
             () => pref.set(!pref.value),
           );
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
+          Widget heading(String text) => SizedBox(
                 height: 28,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 10),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Theme',
+                      context.tr(text),
                       style: AgType.ui(12, c.artist, weight: 600),
                     ),
                   ),
                 ),
-              ),
+              );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              heading('Theme'),
               themeRow(ThemeMode.system, 'System'),
               themeRow(ThemeMode.light, 'Light'),
               themeRow(ThemeMode.dark, 'Night'),
               line(),
+              heading('UI scale'),
+              Container(
+                height: 30,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: c.hover,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Row(
+                  children: [
+                    for (final scale in UiScale.values)
+                      Expanded(
+                        child: Semantics(
+                          selected: app.uiScale.value == scale,
+                          child: Interactive(
+                            onTap: () => app.uiScale.set(scale),
+                            builder: (context, s) {
+                              final selected = app.uiScale.value == scale;
+                              return AnimatedContainer(
+                                duration: MotionScope.duration(context, 125),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: selected || s.pressed ? c.pressed
+                                      : s.hovered ? c.hover : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(
+                                    color: s.focused ? c.ink : selected ? c.rim : Colors.transparent,
+                                  ),
+                                ),
+                                child: Text(context.tr(scale.label), style: AgType.ui(
+                                  12, selected ? c.ink : c.ink2, weight: selected ? 600 : 400,
+                                )),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              line(),
+              toggle('Transparent background', app.translucentWindow),
               toggle('Tint from cover', app.tint),
               toggle('Pulse to beat', app.pulse),
               row(
@@ -499,7 +595,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
                 Row(
                   children: [
                     Expanded(
-                      child: Text('Less motion', style: AgType.ui(13, c.ink, weight: 500)),
+                      child: Text(context.tr('Less motion'), style: AgType.ui(13, c.ink, weight: 500)),
                     ),
                     GlassSwitch(value: app.reduceMotion.value),
                   ],
@@ -511,7 +607,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
                 child: Padding(
                   padding: const EdgeInsets.only(left: 10, top: 2),
                   child: Text(
-                    'Off automatically if Windows\nreduce animations is on.',
+                    context.tr('Off automatically if Windows\nreduce animations is on.'),
                     style: AgType.ui(10, c.artist).copyWith(height: 1.3),
                   ),
                 ),
@@ -524,7 +620,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Version ${app.updates.current.label}',
+                      context.tr('Version ${app.updates.current.label}'),
                       style: AgType.ui(12, c.artist, weight: 500),
                     ),
                   ),
@@ -535,9 +631,9 @@ class _AvatarMenuState extends State<AvatarMenu> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    app.updates.offer == null
+                    context.tr(app.updates.offer == null
                         ? 'Check for updates'
-                        : 'Version ${app.updates.offer!.version.label} available…',
+                        : 'Version ${app.updates.offer!.version.label} available…'),
                     style: AgType.ui(13, c.ink, weight: 500),
                   ),
                 ),
@@ -549,7 +645,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Log out…',
+                    context.tr('Log out…'),
                     style: AgType.ui(13, c.ink, weight: 500),
                   ),
                 ),
@@ -572,7 +668,8 @@ class GlassSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
+      duration: MotionScope.duration(context, 175),
+      curve: Curves.easeOutCubic,
       width: Dp.switchW,
       height: Dp.switchH,
       padding: const EdgeInsets.all(2),
@@ -582,8 +679,8 @@ class GlassSwitch extends StatelessWidget {
         border: Border.all(color: c.switchRim),
       ),
       child: AnimatedAlign(
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
+        duration: MotionScope.duration(context, 175),
+        curve: Curves.easeOutCubic,
         alignment: value ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
           width: Dp.switchH - 6,

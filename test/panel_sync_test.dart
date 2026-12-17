@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scglow/app/ui_state.dart';
 import 'package:scglow/ui/player_dock.dart';
 import 'package:scglow/ui/screens/queue_screen.dart';
+import 'package:scglow/ui/theme/tokens.dart';
 import 'package:scglow/ui/track_panel.dart';
 import 'package:scglow/ui/widgets/art_image.dart';
 import 'package:scglow/ui/widgets/track_row.dart';
@@ -204,21 +205,25 @@ void main() {
     await tester.runAsync(() => h.playHarbor());
     await pv.settle(tester);
     final cover = find.byKey(const ValueKey('capsule-cover'));
-    BoxDecoration? rim() =>
-        tester.widget<Container>(cover).foregroundDecoration as BoxDecoration?;
-    expect(rim(), isNull);
+    final focusRim = AgColors.night.coverRim;
+    Color rim() {
+      final decoration = tester.widget<Container>(cover).foregroundDecoration
+          as ShapeDecoration;
+      return (decoration.shape as RoundedRectangleBorder).side.color;
+    }
+    expect(rim(), isNot(focusRim));
     await tester.tap(cover);
     await pv.settle(tester);
     expect(h.services.focus.isOn, isTrue);
     expect(h.services.panel.isOpen, isFalse);
-    expect(rim(), isNotNull, reason: 'the rim marks focus');
+    expect(rim(), focusRim, reason: 'the brighter rim marks Focus');
     await tester.tap(cover);
     await pv.settle(tester);
     expect(h.services.focus.isOn, isTrue, reason: 'the capsule thumbnail never exits Focus');
     await tester.tap(find.byKey(const ValueKey('focus-cover')));
     await pv.settle(tester);
     expect(h.services.focus.isOn, isFalse);
-    expect(rim(), isNull);
+    expect(rim(), isNot(focusRim));
 
     final capsule = find.byType(FloatingPlayer);
     final title = find.descendant(of: capsule, matching: find.text('Glass Harbor'));
@@ -231,7 +236,7 @@ void main() {
     await tester.tap(title);
     await pv.settle(tester);
     expect(h.services.panel.isOpen, isTrue);
-    expect(rim(), isNull, reason: 'the rim marks focus, not the panel');
+    expect(rim(), isNot(focusRim), reason: 'the panel uses the normal rim');
     await tester.tap(title);
     await tester.pump(const Duration(milliseconds: 100));
     expect(h.services.panel.isOpen, isFalse);

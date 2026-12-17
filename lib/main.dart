@@ -8,11 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app_services.dart';
 import 'app/legacy_data.dart';
-import 'app/ui_state.dart';
 import 'core/diag_log.dart';
 import 'selftest.dart';
 import 'ui/app_root.dart';
-import 'ui/theme/tokens.dart';
 
 void main(List<String> args) {
   runZonedGuarded(() => _run(args),
@@ -36,19 +34,11 @@ Future<void> _run(List<String> args) async {
     await LegacyData.migrate(await getApplicationSupportDirectory());
   }
   final prefs = await SharedPreferences.getInstance();
-  final mode = ThemeController.read(prefs);
-  final platformDark =
-      WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-          Brightness.dark;
-  final night = mode == ThemeMode.dark || (mode == ThemeMode.system && platformDark);
-
-  final background = night ? AgColors.night.bg : AgColors.light.bg;
-
   final services = await AppServices.create(prefs);
   try {
     await services.player.restore();
   } catch (_) {}
   runApp(ScglowApp(services: services));
-  unawaited(services.window.init(background: background));
+  unawaited(services.window.init());
   unawaited(services.session.start());
 }

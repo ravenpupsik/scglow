@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -72,7 +73,7 @@ class _Message extends StatelessWidget {
           Positioned(top: top + y, left: 0, right: 0, child: Center(child: child));
       final children = <Widget>[
         at(-9, Text('scglow', style: AgType.doto(44, c.ink))),
-        at(62, Text('A personal SoundCloud client for the desktop.',
+        at(62, Text(context.tr('A personal SoundCloud client for the desktop.'),
             style: AgType.ui(14, c.ink2))),
       ];
       if (kind == LoginKind.signIn) {
@@ -83,7 +84,7 @@ class _Message extends StatelessWidget {
               fontSize: 14,
               onTap: onPrimary)),
           at(193, Text(
-            'Opens a SoundCloud window to sign in. The token stays on this computer.',
+            context.tr('Opens a SoundCloud window to sign in. The token stays on this computer.'),
             style: AgType.ui(12, c.muted),
           )),
         ]);
@@ -92,14 +93,14 @@ class _Message extends StatelessWidget {
         children.addAll([
           at(110, Container(width: 80, height: 1, color: c.winLine)),
           at(135, Text(
-              changed
+              context.tr(changed
                   ? 'SoundCloud changed something${status == null ? '' : '  ·  $status'}'
-                  : 'Session expired',
+                  : 'Session expired'),
               style: AgType.ui(24, c.ink, weight: 600))),
           at(181, Text(
-            changed
+            context.tr(changed
                 ? 'The usual sign-in path is unavailable. Nothing on this computer was lost.'
-                : 'Sign in again to keep playing. Your likes on this computer are still here.',
+                : 'Sign in again to keep playing. Your likes on this computer are still here.'),
             style: AgType.ui(13, c.ink2),
           )),
           at(224, changed
@@ -318,13 +319,13 @@ class _SignInWebViewState extends State<SignInWebView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('The sign-in profile is still in use',
+            Text(context.tr('The sign-in profile is still in use'),
                 textAlign: TextAlign.center,
                 style: AgType.ui(22, c.ink, weight: 600)),
             const SizedBox(height: 10),
             Text(
-              'A Microsoft Edge window opened by scglow has not released the '
-              'sign-in data yet. Close it, then press Retry.',
+              context.tr('A Microsoft Edge window opened by scglow has not released the '
+              'sign-in data yet. Close it, then press Retry.'),
               textAlign: TextAlign.center,
               style: AgType.ui(13, c.ink2),
             ),
@@ -360,14 +361,14 @@ class _SignInWebViewState extends State<SignInWebView> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title,
+          Text(context.tr(title),
               textAlign: TextAlign.center,
               style: AgType.ui(22, c.ink, weight: 600)),
           if (body.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(body, textAlign: TextAlign.center, style: AgType.ui(13, c.ink2)),
+            Text(context.tr(body), textAlign: TextAlign.center, style: AgType.ui(13, c.ink2)),
             const SizedBox(height: 6),
-            Text('Cancel closes that window and returns to the SoundCloud sign-in here.',
+            Text(context.tr('Cancel closes that window and returns to the SoundCloud sign-in here.'),
                 textAlign: TextAlign.center, style: AgType.ui(12, c.muted)),
           ],
         ],
@@ -389,11 +390,11 @@ class _SignInWebViewState extends State<SignInWebView> {
           ),
           child: Row(
             children: [
-              Text('Sign in with SoundCloud', style: AgType.ui(13, c.ink2, weight: 500)),
+              Text(context.tr('Sign in with SoundCloud'), style: AgType.ui(13, c.ink2, weight: 500)),
               const SizedBox(width: 16),
               if (_note != null && _edge == _Edge.none)
                 Expanded(
-                  child: Text(_note!,
+                  child: Text(context.tr(_note!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AgType.ui(12, c.muted)),
@@ -414,9 +415,9 @@ class _SignInWebViewState extends State<SignInWebView> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('No connection', style: AgType.ui(26, c.ink, weight: 600)),
+                      Text(context.tr('No connection'), style: AgType.ui(26, c.ink, weight: 600)),
                       const SizedBox(height: 10),
-                      Text(_error!, style: AgType.ui(13, c.ink2)),
+                      Text(context.tr(_error!), style: AgType.ui(13, c.ink2)),
                       const SizedBox(height: 22),
                       PrimaryButton(
                         label: 'Retry',

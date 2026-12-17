@@ -10,6 +10,7 @@ import '../core/client_id_provider.dart';
 import '../core/diag_log.dart';
 import '../core/errors.dart';
 import '../core/json_store.dart';
+import '../core/lyrics.dart';
 import '../core/models.dart';
 import '../core/sc_api.dart';
 import '../core/storage.dart';
@@ -22,10 +23,12 @@ import '../player/player_controller.dart';
 import '../ui/cover_scene.dart' show WaveformCache;
 import '../ui/widgets/art_image.dart';
 import 'library_controller.dart';
+import 'lyrics_controller.dart';
 import 'update_controller.dart';
 import 'session_controller.dart';
 import 'track_details.dart';
 import 'ui_state.dart';
+import 'studio.dart';
 
 class AppServices {
   AppServices({
@@ -43,8 +46,10 @@ class AppServices {
     this.waveformUrlOf,
     this.taskbarButtons = false,
     this.taskbarApply,
+    LyricsRepository? lyricsRepository,
     UpdateController? updates,
-  }) : updates = updates ??
+  }) : lyrics = LyricsController(lyricsRepository),
+       updates = updates ??
             UpdateController(
               player: player,
               window: window,
@@ -77,15 +82,29 @@ class AppServices {
   final WaveformCache? waveforms;
 
   final Future<String?> Function(Track track)? waveformUrlOf;
+  late final Studio studio = Studio(prefs);
   final AppNav nav = AppNav();
   final TrackPanel panel = TrackPanel();
   final FocusMode focus = FocusMode();
+  final LyricsController lyrics;
   late final TintController tint = TintController(prefs);
+  late final UiScaleController uiScale = UiScaleController(prefs);
+  late final BoolPref translucentWindow = BoolPref(prefs, 'translucent_window');
   late final PulseController pulse = PulseController(prefs);
   late final ReduceMotion reduceMotion = ReduceMotion(prefs);
   final Messages messages = Messages();
 
   final UpdateController updates;
+
+  void toggleLyrics() {
+    if (lyrics.isOpen) {
+      lyrics.close();
+    } else if (lyrics.lyrics != null) {
+      panel.close();
+      focus.enter();
+      lyrics.open();
+    }
+  }
 
   Future<void> logout() async {
     await player.stop();
@@ -111,6 +130,15 @@ class AppServices {
       if (route is TrackRoute) unawaited(details.ensureFull(route.track));
     }
 
+    void syncLyrics() => lyrics.sync(player.current);
+    focus.addListener(() {
+      if (!focus.isOn) lyrics.close();
+    });
+    player.addListener(syncLyrics);
+    panel.addListener(() {
+      if (panel.isOpen) lyrics.close();
+    });
+    syncLyrics();
     focus.addListener(warmOpen);
     panel.addListener(warmOpen);
     player.addListener(warmOpen);
@@ -134,11 +162,13 @@ class AppServices {
       }
       lastState = state;
     });
+    bool russian() => (studio.locale ?? WidgetsBinding.instance.platformDispatcher.locale).languageCode == 'ru';
     final t = tray;
     if (t != null) {
       void sync() {
         final cur = player.current;
         t.update(
+          russian: russian(),
           playing: player.playing,
           hasTrack: cur != null,
           title: cur?.title ?? '',
@@ -147,6 +177,7 @@ class AppServices {
       }
 
       player.addListener(sync);
+      studio.addListener(sync);
       sync();
       t.onAction = (a) {
         switch (a) {
@@ -164,8 +195,9 @@ class AppServices {
     final tb = taskbar;
     if (tb != null) {
       void sync() => unawaited(
-          tb.update(playing: player.playing, hasTrack: player.current != null));
+          tb.update(playing: player.playing, hasTrack: player.current != null, russian: russian()));
       player.addListener(sync);
+      studio.addListener(sync);
       sync();
       window.onVisible = () => unawaited(tb.reapply());
       if (Platform.isWindows) {
@@ -259,6 +291,10 @@ class AppServices {
       tray: TrayService(),
       taskbarButtons: Platform.isWindows,
       prefs: prefs,
+      lyricsRepository: LyricsRepository(
+        client,
+        store: FileJsonStore(Directory('${dir.path}${Platform.pathSeparator}lyrics')),
+      ),
       updates: UpdateController(
         player: player,
         window: window,

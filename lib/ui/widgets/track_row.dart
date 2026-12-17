@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,13 +7,17 @@ import '../../app/app_services.dart';
 import '../../core/models.dart';
 import '../../platform/open_url.dart';
 import '../format.dart';
+import '../motion.dart';
 import '../theme/tokens.dart';
 import 'art_image.dart';
 import 'icons.dart';
 import 'interactive.dart';
+import 'track_menu.dart';
 
 class ArtistName extends StatelessWidget {
-  const ArtistName({super.key, required this.track, required this.style});
+  const ArtistName({super.key, required this.track, required this.style, this.maxLines = 1});
+
+  final int maxLines;
 
   final Track track;
   final TextStyle style;
@@ -22,20 +27,22 @@ class ArtistName extends StatelessWidget {
     final url = track.uploaderUrl;
     if (url == null || url.isEmpty) {
       return Text(track.artistName,
-          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+          maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style);
     }
-    return _ArtistLink(name: track.artistName, url: url, style: style);
+    return _ArtistLink(name: track.artistName, url: url, style: style, maxLines: maxLines);
   }
 }
 
 class _ArtistLink extends StatefulWidget {
   const _ArtistLink({
     required this.name,
+    required this.maxLines,
     required this.url,
     required this.style,
   });
 
   final String name;
+  final int maxLines;
   final String url;
   final TextStyle style;
 
@@ -60,7 +67,7 @@ class _ArtistLinkState extends State<_ArtistLink> {
         behavior: HitTestBehavior.opaque,
         onTap: () => unawaited(openExternalUrl(widget.url)),
         child: Text(widget.name,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+            maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: style),
       ),
     );
   }
@@ -95,8 +102,8 @@ class TrackRow extends StatelessWidget {
     this.handle,
     this.onTap,
     this.onLike,
-    this.onContextMenu,
     this.forceHover = false,
+    this.libraryStyle = false,
   });
 
   final Track track;
@@ -111,40 +118,50 @@ class TrackRow extends StatelessWidget {
   final Widget? handle;
   final VoidCallback? onTap;
   final VoidCallback? onLike;
-  final void Function(Offset globalPosition)? onContextMenu;
   final bool forceHover;
+  final bool libraryStyle;
 
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
     final blocked = unavailable != null;
-    return Interactive(
-      onTap: onTap,
-      onDoubleClick: onTap == null || blocked ? null : () => openFocusFor(context, track),
-      onSecondaryTap: onContextMenu,
-      builder: (context, s) {
-        final hovered = s.hovered || forceHover;
-        Color? fill;
-        if (s.pressed && !blocked) {
-          fill = c.pressed;
-        } else if (playing) {
-          fill = c.playingFill;
-        } else if (hovered && !blocked) {
-          fill = c.hover;
-        }
-        return CustomPaint(
-          painter: RowBackground(
-            fill: fill,
-            radius: edge ? RowGeo.edgeRadius : RowGeo.fillRadius,
-            line: showLine ? c.hairline : null,
-            focus: s.focused ? c.focus : null,
-          ),
-          child: SizedBox(
-            height: Dp.row,
-            child: _content(context, c, blocked, hovered),
-          ),
-        );
-      },
+    return TrackMenuRow(
+      track: track,
+      inset: RowGeo.hoverInset,
+      builder: (openMenu) => Interactive(
+        onTap: onTap,
+        onDoubleClick: onTap == null || blocked ? null : () => openFocusFor(context, track),
+        onSecondaryTap: openMenu,
+        builder: (context, s) {
+          final hovered = s.hovered || forceHover;
+          Color? fill;
+          if (s.pressed && !blocked) {
+            fill = c.pressed;
+          } else if (playing) {
+            fill = libraryStyle
+                ? Color.alphaBlend(c.accent.withValues(alpha: 0.12), c.playingFill)
+                : c.playingFill;
+          } else if (hovered && !blocked) {
+            fill = c.hover;
+          }
+          return CustomPaint(
+            painter: RowBackground(
+              fill: fill,
+              radius: edge || libraryStyle ? RowGeo.edgeRadius : RowGeo.fillRadius,
+              line: showLine ? c.hairline : null,
+              focus: s.focused ? c.focus : null,
+              lineInset: libraryStyle
+                  ? RowGeo.cover(handle: handle != null) + Dp.libraryCover + RowGeo.coverGap
+                  : RowGeo.lineInset,
+              selection: libraryStyle && playing ? c.accent.withValues(alpha: 0.24) : null,
+            ),
+            child: SizedBox(
+              height: libraryStyle ? Dp.libraryRow : Dp.row,
+              child: _content(context, c, blocked, hovered),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -152,17 +169,32 @@ class TrackRow extends StatelessWidget {
     final ink = blocked ? c.disabled : c.ink;
     final artist = blocked ? c.disabled : c.artist;
     final showHeart = liked || hovered;
+    final time = preview ? '0:30' : formatMs(track.durationMs);
     final label = ConstrainedBox(
       constraints: const BoxConstraints(minWidth: RowGeo.durCol),
       child: Text(
         blocked
-            ? 'Unavailable'
-            : preview
-                ? '0:30'
-                : formatMs(track.durationMs),
+            ? context.tr('Unavailable')
+            : time,
         textAlign: TextAlign.right,
         style: AgType.ui(12, blocked ? c.disabled : c.ink2, weight: 500),
       ),
+    );
+    final heart = SizedBox(
+      width: libraryStyle ? 26 : 16,
+      height: libraryStyle ? 26 : 16,
+      child: showHeart
+          ? HeartButton(
+              liked: liked,
+              size: libraryStyle ? 26 : 16,
+              glyphSize: 22,
+              onTap: onLike,
+              color: liked
+                  ? ((hovered || libraryStyle && playing) && !blocked
+                      ? c.accent : c.heartRest)
+                  : c.ink2,
+            )
+          : null,
     );
     return Row(
       children: [
@@ -174,7 +206,7 @@ class TrackRow extends StatelessWidget {
         ),
         ArtImage(
             url: track.artworkUrl,
-            size: Dp.rowCover,
+            size: libraryStyle ? Dp.libraryCover : Dp.rowCover,
             dimmed: blocked,
             radius: Dp.rRowCover),
         const SizedBox(width: RowGeo.coverGap),
@@ -186,37 +218,50 @@ class TrackRow extends StatelessWidget {
               Text(track.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AgType.ui(13, ink, weight: 550)),
+                  style: AgType.ui(13, ink, weight: libraryStyle ? 600 : 550)),
               const SizedBox(height: 2),
               ArtistName(track: track, style: AgType.ui(12, artist)),
             ],
           ),
         ),
         const SizedBox(width: 8),
-        SizedBox(
-          width: 16,
-          height: 16,
-          child: showHeart
-              ? HeartButton(
-                  liked: liked,
-                  size: 16,
-                  glyphSize: 22,
-                  onTap: onLike,
-                  color: liked
-                      ? (hovered && !blocked ? c.accent : c.heartRest)
-                      : c.ink2,
-                )
-              : null,
-        ),
-        const SizedBox(width: 8),
-        if (preview && !blocked) ...[
-          const PreviewBadge(),
+        if (libraryStyle) ...[
+          SizedBox(
+            width: 72,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: blocked
+                  ? HoverTip(
+                      show: hovered,
+                      text: unavailable!.label,
+                      child: Text(context.tr('Unavailable'), style: AgType.ui(10, c.disabled)),
+                    )
+                  : preview ? const PreviewBadge(quiet: true) : null,
+            ),
+          ),
+          const SizedBox(width: 5),
+          heart,
+          SizedBox(
+            width: 56,
+            child: Text(
+              blocked ? '—' : time,
+              textAlign: TextAlign.right,
+              style: AgType.tnum(12, blocked ? c.disabled : c.ink2, weight: 500),
+              maxLines: 1,
+            ),
+          ),
+        ] else ...[
+          heart,
           const SizedBox(width: 8),
+          if (preview && !blocked) ...[
+            const PreviewBadge(),
+            const SizedBox(width: 8),
+          ],
+          if (blocked)
+            HoverTip(show: hovered, text: unavailable!.label, child: label)
+          else
+            label,
         ],
-        if (blocked)
-          HoverTip(show: hovered, text: unavailable!.label, child: label)
-        else
-          label,
         const SizedBox(width: RowGeo.right),
       ],
     );
@@ -237,10 +282,15 @@ class PlayingDot extends StatelessWidget {
 }
 
 class RowBackground extends CustomPainter {
-  RowBackground({this.fill, this.line, this.focus, this.radius = 0});
+  RowBackground({
+    this.fill, this.line, this.focus, this.radius = 0,
+    this.lineInset = RowGeo.lineInset, this.selection,
+  });
 
   final Color? fill, line, focus;
   final double radius;
+  final double lineInset;
+  final Color? selection;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -252,9 +302,17 @@ class RowBackground extends CustomPainter {
     }
     if (line != null) {
       canvas.drawRect(
-          Rect.fromLTRB(RowGeo.lineInset, size.height - 1,
+          Rect.fromLTRB(lineInset, size.height - 1,
               size.width - RowGeo.lineInset, size.height),
           Paint()..color = line!);
+    }
+    if (selection != null) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(box.deflate(0.5), Radius.circular(radius)),
+        Paint()
+          ..color = selection!
+          ..style = PaintingStyle.stroke,
+      );
     }
     if (focus != null) {
       const o = 2 + Dp.focus / 2;
@@ -270,11 +328,14 @@ class RowBackground extends CustomPainter {
 
   @override
   bool shouldRepaint(RowBackground old) =>
-      old.fill != fill || old.line != line || old.focus != focus;
+      old.fill != fill || old.line != line || old.focus != focus ||
+      old.radius != radius || old.lineInset != lineInset || old.selection != selection;
 }
 
 class PreviewBadge extends StatelessWidget {
-  const PreviewBadge({super.key});
+  const PreviewBadge({super.key, this.quiet = false});
+
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -282,12 +343,15 @@ class PreviewBadge extends StatelessWidget {
     return Container(
       height: 18,
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
-        border: Border.all(color: c.ink2, width: 1),
-        borderRadius: BorderRadius.circular(Dp.rBadge),
+        color: quiet ? c.glassTile : null,
+        border: Border.all(color: quiet ? c.rim : c.ink2, width: 1),
+        borderRadius: BorderRadius.circular(quiet ? 6 : Dp.rBadge),
       ),
-      child: Text('Preview', style: AgType.ui(10, c.ink2, weight: 650)),
+      child: Center(
+        widthFactor: 1,
+        child: Text(context.tr('Preview'), style: AgType.ui(10, c.ink2, weight: 650)),
+      ),
     );
   }
 }
@@ -300,6 +364,7 @@ class HeartButton extends StatelessWidget {
     this.size = 16,
     this.color,
     this.glyphSize,
+    this.glossy = false,
   });
 
   final bool liked;
@@ -308,24 +373,29 @@ class HeartButton extends StatelessWidget {
   final Color? color;
 
   final double? glyphSize;
+  final bool glossy;
 
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
-    return MouseRegion(
-      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+    return Interactive(
+      semanticLabel: liked ? 'Remove from Likes' : 'Add to Likes',
+      onTap: onTap,
+      builder: (context, state) => FocusRing(
+        show: state.focused,
+        radius: size / 2,
         child: SizedBox.square(
           dimension: size,
           child: OverflowBox(
+            minWidth: 0,
+            minHeight: 0,
             maxWidth: glyphSize ?? size,
             maxHeight: glyphSize ?? size,
             child: AgIcon(
               liked ? AgGlyph.heart : AgGlyph.heartOutline,
               color: color ?? (liked ? c.accent : c.ink2),
               size: glyphSize ?? size,
+              glossyHeart: glossy && liked,
             ),
           ),
         ),
@@ -417,7 +487,7 @@ class TipBox extends StatelessWidget {
           border: Border.all(color: Color.alphaBlend(c.rim, c.bg)),
           borderRadius: BorderRadius.circular(Dp.rTooltip),
         ),
-        child: Text(text, style: AgType.ui(11, c.ink, weight: 500)),
+        child: Text(context.tr(text), style: AgType.ui(11, c.ink, weight: 500)),
       ),
     );
   }
@@ -447,11 +517,12 @@ class _CaretPainter extends CustomPainter {
 }
 
 class SkeletonRows extends StatefulWidget {
-  const SkeletonRows({super.key, this.count = 3, this.opacity});
+  const SkeletonRows({super.key, this.count = 3, this.opacity, this.libraryStyle = false});
 
   final int count;
 
   final double? opacity;
+  final bool libraryStyle;
 
   @override
   State<SkeletonRows> createState() => _SkeletonRowsState();
@@ -468,9 +539,23 @@ class _SkeletonRowsState extends State<SkeletonRows>
       .animate(_c);
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.opacity == null) _c.repeat(reverse: true);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(SkeletonRows oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.opacity != widget.opacity) _syncPulse();
+  }
+
+  void _syncPulse() {
+    if (widget.opacity == null && !MotionScope.reduced(context)) {
+      if (!_c.isAnimating) _c.repeat(reverse: true);
+    } else {
+      _c.reset();
+    }
   }
 
   @override
@@ -483,25 +568,27 @@ class _SkeletonRowsState extends State<SkeletonRows>
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
     final f = widget.opacity;
+    final height = widget.libraryStyle ? Dp.libraryRow : Dp.row;
+    final cover = widget.libraryStyle ? Dp.libraryCover : Dp.rowCover;
     return Column(
       children: [
         for (var j = 0; j < widget.count; j++)
           SizedBox(
-            height: Dp.row,
+            height: height,
             child: CustomPaint(
               painter: RowBackground(
                   line: j < widget.count - 1 ? c.hairline : null),
               child: f != null
                   ? CustomPaint(
                       painter: _SkeletonPainter(
-                          c.skeleton.withValues(alpha: c.skeleton.a * f)),
-                      size: const Size(double.infinity, Dp.row),
+                          c.skeleton.withValues(alpha: c.skeleton.a * f), cover),
+                      size: Size(double.infinity, height),
                     )
                   : FadeTransition(
                       opacity: _a,
                       child: CustomPaint(
-                        painter: _SkeletonPainter(c.skeleton),
-                        size: const Size(double.infinity, Dp.row),
+                        painter: _SkeletonPainter(c.skeleton, cover),
+                        size: Size(double.infinity, height),
                       ),
                     ),
             ),
@@ -512,9 +599,10 @@ class _SkeletonRowsState extends State<SkeletonRows>
 }
 
 class _SkeletonPainter extends CustomPainter {
-  _SkeletonPainter(this.color);
+  _SkeletonPainter(this.color, this.cover);
 
   final Color color;
+  final double cover;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -523,7 +611,7 @@ class _SkeletonPainter extends CustomPainter {
     final right = size.width - RowGeo.right;
     void rr(Rect r, double radius) =>
         canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(radius)), p);
-    rr(Rect.fromLTWH(x, (Dp.row - Dp.rowCover) / 2, Dp.rowCover, Dp.rowCover),
+    rr(Rect.fromLTWH(x, (size.height - cover) / 2, cover, cover),
         Dp.rRowCover);
     rr(Rect.fromLTRB(x + 42, 12, x + 216, 21), 3);
     rr(Rect.fromLTRB(x + 42, 26, x + 136, 34), 3);
@@ -531,5 +619,5 @@ class _SkeletonPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SkeletonPainter old) => old.color != color;
+  bool shouldRepaint(_SkeletonPainter old) => old.color != color || old.cover != cover;
 }

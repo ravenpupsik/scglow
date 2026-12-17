@@ -120,11 +120,17 @@ class LibraryController extends ChangeNotifier {
       _playlists.where((p) => p.id == id).firstOrNull;
 
   SearchIndex get index => _index ??= SearchIndex([
-        ...likes,
+        for (final like in sortLikes(_likes, LikesSort.dateLiked)) like.track,
         for (final p in _playlists) ...?playlistTracks(p.id),
       ]);
 
-  List<Track> search(String query) => index.search(query);
+  List<Track> search(String query) {
+    final results = index.search(query);
+    if (_sort != LikesSort.dateLiked && results.length > 1) {
+      results.sort((a, b) => compareTracks(a, b, _sort));
+    }
+    return results;
+  }
 
   Future<void> open(int userId) async {
     if (_userId == userId && status != LibraryStatus.empty) {

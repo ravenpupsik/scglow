@@ -383,8 +383,7 @@ void main() {
                   )
                   .decoration!
               as BoxDecoration;
-      expect(deco.color!.a, closeTo(AgColors.night.listGlass.a, 0.01));
-      expect(deco.color!.a, closeTo(0.30, 0.01));
+      expect(deco.color, AgColors.night.listGlass);
       expect(
         find.descendant(
           of: find.byType(GroupCard),

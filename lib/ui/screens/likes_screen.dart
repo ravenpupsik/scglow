@@ -1,3 +1,4 @@
+import '../strings.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -35,9 +36,11 @@ class _LikesScreenState extends State<LikesScreen> {
     final added = newLen - _likesLen;
     _likesLen = newLen;
     if (added <= 0 || !_scroll.hasClients || _scroll.offset <= 1) return;
-    final jump = _scroll.offset + added * Dp.row;
+    final jump = _scroll.offset + added * Dp.libraryRow;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) _scroll.jumpTo(jump);
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(jump.clamp(0.0, _scroll.position.maxScrollExtent));
+      }
     });
   }
 
@@ -50,14 +53,20 @@ class _LikesScreenState extends State<LikesScreen> {
       builder: (context, _) {
         final searching = widget.query.trim().isNotEmpty;
         final tracks = searching ? lib.search(widget.query) : lib.likes;
-        if (!searching) _preserveScroll(tracks.length);
+        if (!searching) {
+          if (lib.sort == LikesSort.dateLiked) {
+            _preserveScroll(tracks.length);
+          } else {
+            _likesLen = tracks.length;
+          }
+        }
         final loadingFirst = lib.status == LibraryStatus.loading;
         final count = lib.totalLikes != null && loadingFirst
             ? lib.totalLikes!
             : lib.likesCount;
         String? counter;
         if (searching) {
-          counter = tracks.isEmpty ? null : '${tracks.length}';
+          counter = '${tracks.length}';
         } else if (count > 0) {
           counter = '$count';
         }
@@ -94,9 +103,11 @@ class _LikesScreenState extends State<LikesScreen> {
           );
         } else {
           body = TrackListView(
+            key: searching ? ValueKey(widget.query) : const PageStorageKey('likes-tracks'),
             tracks: tracks,
             controller: searching ? null : _scroll,
             skeletons: loadingFirst || (lib.refreshing && tracks.isEmpty) ? 3 : 0,
+            libraryStyle: true,
           );
         }
 
@@ -104,29 +115,32 @@ class _LikesScreenState extends State<LikesScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             PageHeader(
-              title: 'Likes',
+              title: searching ? 'Search results' : 'Likes',
               count: counter,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+              libraryStyle: true,
+              trailing: Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   RefreshButton(
+                    size: Dp.libraryControlH,
                     refreshing: lib.refreshing,
                     onTap: () => refreshWithFeedback(app),
                   ),
-                  const SizedBox(width: 8),
                   PlayAllChip(
+                    height: Dp.libraryControlH,
                     onTap: tracks.isEmpty
                         ? null
                         : () => app.player.playTracks(tracks, shuffle: false),
                   ),
-                  const SizedBox(width: 8),
                   GlassChip(
                     label: 'Shuffle',
+                    height: Dp.libraryControlH,
+                    glyph: AgGlyph.shuffle,
                     onTap: tracks.isEmpty
                         ? null
                         : () => app.player.playTracks(tracks, shuffle: true),
                   ),
-                  const SizedBox(width: 8),
                   _SortControl(
                     value: lib.sort,
                     onChanged: (s) {
@@ -159,20 +173,15 @@ class _SortControl extends StatelessWidget {
       semanticLabel: 'Sort',
       builder: (context, s) => FocusRing(
         show: s.focused,
-        radius: Dp.rChip,
+        radius: Dp.libraryControlH / 2,
         child: Container(
-          height: Dp.chipH,
+          height: Dp.libraryControlH,
           padding: const EdgeInsets.only(left: 10, right: 4),
-          decoration: c.tile(radius: Dp.rChip),
-          foregroundDecoration: s.pressed || s.hovered
-              ? BoxDecoration(
-                  color: s.pressed ? c.pressed : c.hover,
-                  borderRadius: BorderRadius.circular(Dp.rChip))
-              : null,
+          decoration: glassButton(c, s, radius: Dp.libraryControlH / 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(value.label, style: AgType.ui(12, c.ink, weight: 500)),
+              Text(context.tr(value.label), style: AgType.ui(12, c.ink, weight: 500)),
               const SizedBox(width: 4),
               RotatedBox(
                 quarterTurns: 1,
@@ -187,7 +196,10 @@ class _SortControl extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
-    final at = box.localToGlobal(Offset(box.size.width, box.size.height + 6));
+    final at = box.localToGlobal(
+      Offset(box.size.width, box.size.height + 6),
+      ancestor: Navigator.of(context).overlay!.context.findRenderObject(),
+    );
     final choice = await showGlassMenu<LikesSort>(
       context,
       position: RelativeRect.fromLTRB(at.dx - 168, at.dy, at.dx, at.dy),

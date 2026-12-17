@@ -6,15 +6,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scglow/app/session_controller.dart';
 import 'package:scglow/app/ui_state.dart';
+import 'package:scglow/core/models.dart';
+import 'package:scglow/ui/cover_scene.dart';
 import 'package:scglow/ui/player_dock.dart';
 import 'package:scglow/ui/screens/track_screen.dart';
 import 'package:scglow/ui/theme/tokens.dart';
+import 'package:scglow/ui/top_bar.dart';
 import 'package:scglow/ui/track_panel.dart';
 import 'package:scglow/ui/widgets/art_image.dart';
 import 'package:scglow/ui/widgets/buttons.dart';
 import 'package:scglow/ui/widgets/glass.dart';
 import 'package:scglow/ui/widgets/icons.dart';
 import 'package:scglow/ui/widgets/interactive.dart';
+import 'package:scglow/ui/widgets/track_menu.dart';
 import 'package:scglow/ui/widgets/track_row.dart';
 
 import 'previews/preview_test.dart' as pv;
@@ -33,14 +37,14 @@ void main() {
     ArtCache.override = (url) => MemoryImage(pv.covers['harbor']!);
   });
 
-  testWidgets('floating capsule: 76 dp, 560 at 1280, centred, 16 dp up',
+  testWidgets('floating capsule: 106 dp, 704 at 1280, centred, 16 dp up',
       (tester) async {
     final h = await pv.boot(tester, ThemeMode.dark);
     await tester.runAsync(() => h.playHarbor());
     await pv.settle(tester);
     expect(find.byType(BackdropFilter), findsNothing);
     final r = tester.getRect(find.byType(FloatingPlayer));
-    expect(r.size, const Size(560, Dp.playerH));
+    expect(r.size, const Size(704, 106));
     expect(r.center.dx, closeTo(640, 0.01));
     expect(800 - r.bottom, closeTo(Dp.playerBottom, 0.01));
     expect(find.byType(PlayDrop), findsOneWidget);
@@ -50,12 +54,149 @@ void main() {
     expect(find.text('Queue'), findsOneWidget);
   });
 
-  test('capsule width: 560 at 1280, 720 at 1920, clamped', () {
-    expect(PlayerGeo.width(960), 560);
-    expect(PlayerGeo.width(1280), 560);
-    expect(PlayerGeo.width(1600), 640);
-    expect(PlayerGeo.width(1920), 720);
-    expect(PlayerGeo.width(2560), 720);
+  test('capsule keeps the reference width unless space is limited', () {
+    expect(PlayerGeo.width(592), 560);
+    expect(PlayerGeo.width(700), 668);
+    expect(PlayerGeo.width(960), 704);
+    expect(PlayerGeo.width(1280), 704);
+    expect(PlayerGeo.width(1920), 704);
+  });
+
+  testWidgets('track menu follows the clicked row and copies its link by keyboard',
+      (tester) async {
+    final h = await pv.boot(tester, ThemeMode.dark);
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    Finder row(String title) => find.ancestor(
+      of: find.text(title),
+      matching: find.byType(TrackMenuRow),
+    );
+    double opacity(String title) => tester.widget<AnimatedOpacity>(
+      find.descendant(of: row(title), matching: find.byType(AnimatedOpacity)).first,
+    ).opacity;
+    Future<void> open(String title) async {
+      final bounds = tester.getRect(row(title));
+      await tester.tapAt(Offset(bounds.right - 12, bounds.center.dy),
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await pv.settle(tester);
+    }
+
+    await open('Glass Harbor');
+    final surface = find.descendant(
+      of: find.byType(FrostedGlass),
+      matching: find.byWidgetPredicate((widget) => widget is Container &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration! as BoxDecoration).color == AgColors.night.cardGlass),
+    );
+    expect(surface, findsOneWidget);
+    expect(find.text('Open in SoundCloud'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
+    expect(opacity('Glass Harbor'), 1);
+    expect(opacity('Second Breakfast Protocol'), lessThan(1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await pv.settle(tester);
+    expect(find.text('Copy link'), findsNothing);
+    expect(opacity('Second Breakfast Protocol'), 1);
+
+    await open('Glass Harbor');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await pv.settle(tester);
+    expect(copied, 'https://soundcloud.com/mira-solen/glass-harbor');
+    expect(find.text('Link copied'), findsOneWidget);
+    expect(opacity('Second Breakfast Protocol'), 1);
+    h.services.messages.dismiss();
+
+    await open('Second Breakfast Protocol');
+    expect(find.text('Open track page'), findsOneWidget);
+    expect(find.text('Copy link'), findsNothing);
+    await tester.tapAt(const Offset(20, 700));
+    await pv.settle(tester);
+    expect(opacity('Glass Harbor'), 1);
+  });
+
+  testWidgets('compact dock wraps the title and credits before the controls', (tester) async {
+    if (const bool.fromEnvironment('DOCK_PREVIEW')) {
+      await tester.runAsync(pv.loadFonts);
+    }
+    final h = await pv.boot(tester, ThemeMode.dark);
+    await tester.runAsync(() => h.playHarbor(atSec: 34, repeatOff: true));
+    await pv.settle(tester);
+    final player = h.services.player;
+    const title = 'Мои клиенты (feat. Джон Гарик, ENTYPE & FEDUK)';
+    const artists = 'BUSHIDO ZHO & WEX';
+    await tester.runAsync(player.togglePlay);
+    player.adopt(Track.fromJson({
+      ...player.current!.toJson(),
+      'title': title,
+      'duration': 179000,
+      'publisher_metadata': {'artist': artists},
+    }));
+    h.backend.emitDuration(const Duration(seconds: 179));
+    await tester.pump();
+    final dock = find.byType(FloatingPlayer);
+    Finder inside(Finder f) => find.descendant(of: dock, matching: f);
+    final heart = tester.getRect(inside(find.byType(HeartButton)));
+    final seek = tester.getRect(inside(find.byType(SeekLine)));
+    for (final text in [title, artists]) {
+      final label = inside(find.text(text));
+      final rect = tester.getRect(label);
+      expect(tester.widget<Text>(label).maxLines, 2);
+      expect(rect.right, lessThan(heart.left));
+      expect(rect.bottom, lessThan(seek.top));
+    }
+    if (const bool.fromEnvironment('DOCK_PREVIEW')) {
+      expect(tester.getSize(inside(find.text(title))).height, greaterThan(30));
+      expect(tester.getSize(inside(find.text(artists))).height, lessThan(20));
+      await pv.shootRect(tester, h, 'compact_dock', tester.getRect(dock).inflate(14));
+    }
+    player.adopt(Track.fromJson({
+      ...player.current!.toJson(),
+      'publisher_metadata': {'artist': 'BUSHIDO ZHO, WEX, Джон Гарик, ENTYPE & FEDUK'},
+    }));
+    await tester.pump();
+    expect(tester.getRect(inside(find.byType(ArtistName))).right, lessThan(heart.left));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('artist link is limited to the name in the capsule', (tester) async {
+    final h = await pv.boot(tester, ThemeMode.dark, size: const Size(1920, 1080));
+    await tester.runAsync(() => h.playHarbor());
+    await pv.settle(tester);
+    final player = h.services.player;
+    player.adopt(Track.fromJson({
+      ...player.current!.toJson(),
+      'publisher_metadata': {'artist': 'Mira'},
+      'user': {'permalink_url': 'https://soundcloud.com/mira-solen'},
+    }));
+    await tester.pump();
+
+    final artist = find.descendant(
+      of: find.byType(FloatingPlayer),
+      matching: find.text('Mira'),
+    );
+    final name = tester.getRect(artist);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: name.center);
+    await tester.pump();
+    expect(tester.widget<Text>(artist).style?.decoration, TextDecoration.underline);
+    final blank = Offset(name.right + 12, name.center.dy);
+    await mouse.moveTo(blank);
+    await tester.pump();
+    expect(tester.widget<Text>(artist).style?.decoration, TextDecoration.none);
+    await tester.tapAt(blank);
+    expect(h.services.panel.isOpen, isTrue);
+    await pv.settle(tester);
   });
 
   testWidgets('seek row sits inside the capsule; times never overflow',
@@ -65,7 +206,7 @@ void main() {
     await pv.settle(tester);
     final player = tester.getRect(find.byType(FloatingPlayer));
     final seek = tester.getRect(find.byType(SeekLine));
-    expect(seek.center.dy - player.top, closeTo(Dp.playerH - 14, 0.01));
+    expect(seek.center.dy - player.top, closeTo(PlayerGeo.seekY, 0.01));
     expect(seek.height, greaterThanOrEqualTo(12));
     for (final t in ['1:24', '3:42']) {
       final r = tester.getRect(find.descendant(
@@ -88,6 +229,51 @@ void main() {
     expect(card.right, closeTo(936, 0.5));
     await pv.boot(tester, ThemeMode.dark, size: const Size(1600, 900));
     expect(tester.getRect(find.byType(GroupCard).first).width, closeTo(1140, 0.5));
+  });
+
+  testWidgets('Likes uses aligned rows and library search with a clear button', (tester) async {
+    final h = await pv.boot(tester, ThemeMode.light, size: const Size(1600, 900));
+    final search = find.byType(SearchField);
+    expect(tester.getSize(search), const Size(Dp.searchW, Dp.searchH));
+    final cardSurface = find.descendant(
+      of: find.byType(GroupCard),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color == AgColors.light.listGlass,
+      ),
+    );
+    expect(cardSurface, findsOneWidget);
+    final row = find.byType(TrackRow).first;
+    expect(tester.getSize(row).height, Dp.libraryRow);
+    final cover = find.descendant(of: row, matching: find.byType(ArtImage));
+    expect(tester.getSize(cover).width, Dp.libraryCover);
+    expect(find.byType(JumpToCurrent), findsNothing);
+    await tester.enterText(find.byType(TextField), 'glass harbor');
+    await tester.pump();
+    expect(find.text('Search results'), findsOneWidget);
+    expect(find.byType(TrackRow), findsOneWidget);
+    await tester.tap(byLabel('Clear search'));
+    await tester.pump();
+    expect(h.services.nav.query.value, isEmpty);
+    expect(find.text('Search results'), findsNothing);
+  });
+
+  testWidgets('Likes shows Jump to current only when it is outside the list viewport', (tester) async {
+    pv.bigLibrary = true;
+    addTearDown(() => pv.bigLibrary = false);
+    final h = await pv.boot(tester, ThemeMode.dark, size: const Size(1280, 720));
+    await tester.runAsync(() => h.playHarbor());
+    await pv.settle(tester);
+    final list = find.descendant(of: find.byType(GroupCard).first, matching: find.byType(ListView));
+    expect(find.byType(JumpToCurrent), findsNothing);
+    await tester.drag(list, const Offset(0, -500));
+    await pv.settle(tester);
+    expect(find.byType(JumpToCurrent), findsOneWidget);
+    expect(tester.getBottomLeft(list).dy, lessThan(tester.getTopLeft(find.byType(JumpToCurrent)).dy));
+    await tester.tap(find.byType(JumpToCurrent));
+    await pv.settle(tester);
+    expect(find.byType(JumpToCurrent), findsNothing);
   });
 
   testWidgets('missing artwork shows the note tile', (tester) async {
@@ -156,14 +342,14 @@ void main() {
     expect(panel.bottom, closeTo(playerY - 16, 0.5));
     expect(card.bottom, lessThanOrEqualTo(playerY - 20 + 0.5));
     final capsule = tester.getRect(find.byType(FloatingPlayer));
-    expect(capsule.size, const Size(720, Dp.playerH));
+    expect(capsule.size, const Size(704, Dp.playerH));
     expect(capsule.top, closeTo(playerY, 0.01));
     for (final t in ['Queue', 'Related', 'Comments', 'Now playing', 'Next up']) {
       expect(find.descendant(of: find.byType(TrackPanelView), matching: find.text(t)),
           findsOneWidget);
     }
     expect(find.text('Liked'), findsOneWidget);
-    expect(find.byType(JumpToCurrent), findsOneWidget);
+    expect(find.byType(JumpToCurrent), findsNothing);
   });
 
   testWidgets('narrow overlay: 420 dp panel, scrim closes, list stays',
@@ -224,7 +410,7 @@ void main() {
     await pv.settle(tester);
   });
 
-  testWidgets('comment marks: dots on the capsule bar, count on hover',
+  testWidgets('comment marks sit below the bar and show a timed excerpt',
       (tester) async {
     final h = await pv.boot(tester, ThemeMode.dark, size: const Size(1920, 1080));
     await tester.runAsync(() => h.playHarbor(atSec: 40));
@@ -232,14 +418,19 @@ void main() {
     final seek = tester.getRect(find.byType(SeekLine));
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
-    await gesture.moveTo(Offset(seek.left + seek.width * 84 / 222, seek.center.dy));
+    final markX = seek.left + seek.width * 84 / 222;
+    await gesture.moveTo(Offset(markX, seek.center.dy));
     await tester.pump();
-    expect(find.text('1 comment'), findsOneWidget);
+    expect(find.byType(CountTip), findsNothing);
+    await gesture.moveTo(Offset(markX, seek.center.dy + 5));
+    await tester.pump();
+    expect(find.text('1:24  ·  1 comment'), findsOneWidget);
+    expect(find.text('The horn sits in the left channel.'), findsOneWidget);
     final tip = tester.getRect(find.byType(CountTip));
     expect(tip.bottom, lessThan(tester.getRect(find.byType(FloatingPlayer)).top));
-    await gesture.moveTo(Offset(seek.left + seek.width * 13 / 222, seek.center.dy));
+    await gesture.moveTo(Offset(seek.left + seek.width * 13 / 222, seek.center.dy + 5));
     await tester.pump();
-    expect(find.text('3 comments'), findsOneWidget);
+    expect(find.text('0:11  ·  3 comments'), findsOneWidget);
     await gesture.removePointer();
   });
 
@@ -253,6 +444,29 @@ void main() {
     expect(h.services.nav.section, Section.playlists);
   });
 
+  testWidgets('UI scale resizes the entire app and persists without restarting playback', (tester) async {
+    final h = await pv.boot(tester, ThemeMode.dark, size: const Size(1100, 720));
+    await tester.runAsync(() => h.playHarbor());
+    await pv.settle(tester);
+    final player = h.services.player;
+    final track = player.current;
+    expect(h.services.uiScale.value, UiScale.medium);
+    await tester.tap(byLabel('Account'));
+    await pv.settle(tester);
+    for (final scale in [UiScale.large, UiScale.small, UiScale.medium]) {
+      await tester.tap(find.text(scale.label));
+      await pv.settle(tester);
+      expect(h.services.uiScale.value, scale);
+      expect(UiScaleController(h.services.prefs).value, scale);
+      final box = tester.renderObject<RenderBox>(find.byType(FloatingPlayer));
+      final screenHeight = box.localToGlobal(Offset(0, box.size.height)).dy -
+          box.localToGlobal(Offset.zero).dy;
+      expect(screenHeight, closeTo(Dp.playerH * scale.factor, .01));
+      expect(player.current, same(track));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('avatar menu sets the theme', (tester) async {
     final h = await pv.boot(tester, ThemeMode.light);
     await tester.tap(byLabel('Account'));
@@ -263,6 +477,26 @@ void main() {
     await pv.settle(tester);
     expect(h.services.theme.value, ThemeMode.dark);
     expect(h.services.prefs!.getString('theme_mode'), isNotNull);
+  });
+
+  testWidgets('window transparency follows the theme and the account switch', (tester) async {
+    final h = await pv.boot(tester, ThemeMode.light);
+    double backgroundOpacity() => tester.widget<Opacity>(
+      find.ancestor(of: find.byType(CoverBackground), matching: find.byType(Opacity)).first,
+    ).opacity;
+    expect(backgroundOpacity(), 0.94);
+    h.services.theme.set(ThemeMode.dark);
+    await tester.pump();
+    expect(backgroundOpacity(), 0.95);
+    await tester.tap(byLabel('Account'));
+    await pv.settle(tester);
+    await tester.tap(find.text('Transparent background'));
+    await tester.pump();
+    expect(backgroundOpacity(), 1);
+    expect(h.services.prefs!.getBool('translucent_window'), isFalse);
+    await tester.tap(find.text('Transparent background'));
+    await tester.pump();
+    expect(backgroundOpacity(), 0.95);
   });
 
   testWidgets('tint from cover and pulse to beat: on by default, persisted',
@@ -385,7 +619,11 @@ void main() {
     final play = x(find.byType(PlayDrop));
     final next = x(btn({AgGlyph.next}));
     final repeat = x(btn({AgGlyph.repeat, AgGlyph.repeatOne}));
-    expect(play, closeTo(tester.getCenter(find.byType(FloatingPlayer)).dx, 1.01));
+    expect(play, greaterThan(tester.getCenter(find.byType(FloatingPlayer)).dx));
+    final volume = tester.getRect(find.byType(VolumeLine));
+    final seek = tester.getRect(find.byType(SeekLine));
+    expect(volume.center.dy, closeTo(seek.center.dy, .01));
+    expect(volume.left, greaterThan(seek.right));
     expect(next - play, closeTo(play - prev, 0.01));
     expect(repeat - play, closeTo(play - shuffle, 0.01));
     expect(prev - shuffle, closeTo(repeat - next, 0.01));

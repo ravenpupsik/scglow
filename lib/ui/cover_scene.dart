@@ -13,6 +13,7 @@ import '../core/diag_log.dart';
 import '../core/models.dart';
 import '../player/player_controller.dart';
 import 'focus_view.dart';
+import 'motion.dart';
 import 'theme/tokens.dart';
 import 'widgets/art_image.dart';
 import 'widgets/glass.dart';
@@ -925,7 +926,7 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
   final _env = PulseEnvelope();
   AppServices? _app;
   BeatDetector? _beats;
-  bool _reduce = false;
+  bool get _reduce => _app?.reduceMotion.value ?? false;
   double _now = 0;
   double _pos = 0, _posAt = 0;
 
@@ -940,10 +941,7 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final system = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final app = AppScope.of(context);
-    app.reduceMotion.applySystem(system);
-    _reduce = app.reduceMotion.value;
     if (app != _app) {
       _unlisten();
       _app = app;
@@ -951,6 +949,7 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
       app.player.position.addListener(_onPosition);
       app.window.active.addListener(_sync);
       app.pulse.addListener(_sync);
+      app.studio.addListener(_sync);
       app.reduceMotion.addListener(_sync);
     }
     _sync();
@@ -973,13 +972,14 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
     a.player.position.removeListener(_onPosition);
     a.window.active.removeListener(_sync);
     a.pulse.removeListener(_sync);
+    a.studio.removeListener(_sync);
     a.reduceMotion.removeListener(_sync);
   }
 
   bool get _want {
     final a = _app;
     return a != null &&
-        a.pulse.value &&
+        a.pulse.value && a.studio['intensity'] > 0 &&
         !_reduce &&
         a.window.active.value &&
         a.player.playing &&
@@ -1041,7 +1041,8 @@ class _CoverSceneHostState extends State<CoverSceneHost> with SingleTickerProvid
       _env.release(_now);
     }
     final f = _env.at(_now);
-    _scene.pulse.value = f;
+    final gain = (_app?.studio['intensity'] ?? 100) / 100;
+    _scene.pulse.value = gain == 1 ? f : PulseFrame(1+(f.scale-1)*gain,f.bright*gain);
     if (!_want && f.isRest) _ticker.stop();
   }
 
@@ -1069,8 +1070,10 @@ class CoverSceneScope extends InheritedWidget {
   bool updateShouldNotify(CoverSceneScope old) => old.scene != scene;
 }
 
-Widget _crossfade(Widget child) => AnimatedSwitcher(
-  duration: const Duration(milliseconds: 600),
+Widget _crossfade(BuildContext context, Widget child) => AnimatedSwitcher(
+  duration: MotionScope.reduced(context)
+      ? const Duration(milliseconds: 120)
+      : MotionScope.duration(context, 600),
   switchInCurve: Curves.linear,
   // The outgoing layer stays opaque until removed, so nothing shows through mid-fade.
   switchOutCurve: const Threshold(0),
@@ -1108,8 +1111,8 @@ class CoverBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final s = scene;
-    if (s == null) return SmokeBackground(active: app.window.active);
     final c = AgColors.of(context);
+    if (s == null) return c.customBase ? ColoredBox(color:c.bg) : SmokeBackground(active: app.window.active);
     final g = glow ?? kAlwaysDismissedAnimation;
     return ListenableBuilder(
       listenable: Listenable.merge([app.tint, g, s.art]),
@@ -1118,7 +1121,7 @@ class CoverBackground extends StatelessWidget {
         final d = art?.dominant;
         final tint = d == null ? c.washBase : CoverColor.windowTint(d, night: c.isNight);
         // Painted once per colour; a new track cross-fades two ready frames.
-        Widget wash() => _crossfade(
+        Widget wash() => _crossfade(context,
           RepaintBoundary(
             key: ValueKey('wash|${tint.toARGB32()}|${c.washBase.toARGB32()}'),
             child: CustomPaint(
@@ -1127,7 +1130,7 @@ class CoverBackground extends StatelessWidget {
             ),
           ),
         );
-        final main = art == null
+        final main = art == null && !c.customBase
             ? SmokeBackground(key: const ValueKey('smoke'), active: app.window.active)
             : KeyedSubtree(key: const ValueKey('cover'), child: wash());
         return Stack(
@@ -1140,7 +1143,7 @@ class CoverBackground extends StatelessWidget {
               FadeTransition(
                 key: const ValueKey('main-wash'),
                 opacity: art == null ? ReverseAnimation(g) : kAlwaysCompleteAnimation,
-                child: TickerMode(enabled: art != null || g.value == 0, child: _crossfade(main)),
+                child: TickerMode(enabled: art != null || g.value == 0, child: _crossfade(context, main)),
               ),
           ],
         );
@@ -1168,7 +1171,7 @@ class CoverBlur extends StatelessWidget {
         return RepaintBoundary(
           child: ColorFiltered(
             colorFilter: ColorFilter.matrix(CoverBackground.tone(c.isNight)),
-            child: _crossfade(
+            child: _crossfade(context,
               art == null
                   ? const SizedBox.expand(key: ValueKey('no-spot'))
                   : _Spot(key: ValueKey(art.url), art: art, pulse: scene.pulse),

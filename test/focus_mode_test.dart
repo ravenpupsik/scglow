@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -6,8 +8,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:scglow/core/lyrics.dart';
 import 'package:scglow/player/player_controller.dart';
 import 'package:scglow/ui/cover_scene.dart';
+import 'package:scglow/ui/focus_lyrics.dart';
 import 'package:scglow/ui/focus_view.dart';
 import 'package:scglow/ui/player_dock.dart';
 import 'package:scglow/ui/top_bar.dart';
@@ -16,6 +22,7 @@ import 'package:scglow/ui/track_panel.dart';
 import 'package:scglow/ui/widgets/art_image.dart';
 import 'package:scglow/ui/widgets/track_row.dart';
 
+import 'lyrics_test.dart' show wordLyrics;
 import 'previews/preview_test.dart' as pv;
 import 'support/finders.dart';
 
@@ -166,8 +173,10 @@ void main() {
     final rest = tester.getRect(find.byType(FloatingPlayer));
     for (var i = 0; i < 10; i++) {
       await tester.tap(_cover);
+      await tester.pump();
       await tester.pump(Duration(milliseconds: i.isEven ? 120 : 420));
       await tester.tap(_sharp);
+      await tester.pump();
       await tester.pump(Duration(milliseconds: i.isEven ? 90 : 420));
     }
     await tester.pump(FocusGeo.glow);
@@ -225,6 +234,45 @@ void main() {
     },
   );
 
+  testWidgets('entering and leaving Focus moves the capsule and panel header continuously', (
+    tester,
+  ) async {
+    final h = await _boot(tester);
+    h.services.panel.show();
+    await pv.settle(tester);
+    final panel = find.byType(TrackPanelView);
+    final title = find.descendant(of: panel, matching: find.text('Glass Harbor')).first;
+    final cover = find.descendant(of: panel, matching: find.byType(ArtImage)).first;
+    double titleY() => tester.getTopLeft(title).dy;
+    double barX() => tester.getCenter(find.byType(FloatingPlayer)).dx;
+    final startY = titleY();
+    final startX = barX();
+    final queueY = tester.getTopLeft(find.text('Next up')).dy;
+    h.services.focus.enter();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(titleY(), closeTo(startY, 1));
+    expect(barX(), closeTo(startX, 1));
+    await tester.pump(const Duration(milliseconds: 220));
+    final middleY = titleY();
+    final middleX = barX();
+    final middleQueue = tester.getTopLeft(find.text('Next up')).dy;
+    expect(_opacityAbove(tester, cover), inExclusiveRange(0, 1));
+    await tester.pump(FocusGeo.enter);
+    final focusY = titleY();
+    expect(middleY, inExclusiveRange(focusY, startY));
+    expect(middleX, inExclusiveRange(barX(), startX));
+    expect(middleQueue, inExclusiveRange(tester.getTopLeft(find.text('Next up')).dy, queueY));
+    h.services.focus.exit();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(FocusGeo.exit ~/ 2);
+    expect(titleY(), inExclusiveRange(focusY, startY));
+    await tester.pump(FocusGeo.exit);
+    expect(titleY(), closeTo(startY, 0.5));
+    expect(barX(), closeTo(startX, 0.5));
+  });
+
   testWidgets('Esc with the panel open and Focus on: panel, then Focus, in two presses', (
     tester,
   ) async {
@@ -249,6 +297,8 @@ void main() {
     await pv.settle(tester);
     expect(h.services.focus.isOn, isTrue);
     expect(h.services.panel.isOpen, isTrue);
+    expect(find.text('Next up'), findsOneWidget);
+    expect(find.text('Now playing'), findsNothing);
     final moved = tester.getRect(find.byType(FloatingPlayer));
     await tester.tapAt(Offset(moved.right - 6, moved.top + 4));
     await pv.settle(tester);
@@ -256,16 +306,122 @@ void main() {
     expect(h.services.focus.isOn, isTrue);
   });
 
-  testWidgets('capsule stays visible in Focus; the cursor is not hidden', (tester) async {
+  testWidgets('Focus lyrics highlight and seek, then follow plain and missing tracks', (tester) async {
+    final repository = LyricsRepository(MockClient((request) async {
+      final query = request.url.queryParameters;
+      final title = query['track_name'];
+      if (title != 'Glass Harbor' && title != 'Second Breakfast Protocol') {
+        return http.Response('', 404);
+      }
+      return http.Response(jsonEncode({
+        'trackName': title,
+        'artistName': query['artist_name'],
+        'duration': int.parse(query['duration']!),
+        if (title == 'Glass Harbor') 'lyricsfile': wordLyrics,
+        if (title == 'Second Breakfast Protocol') 'plainLyrics': 'Static lyrics',
+      }), 200);
+    }));
+    final h = await pv.boot(tester, ThemeMode.dark,
+        size: const Size(1920, 1080), lyricsRepository: repository);
+    await tester.runAsync(() => h.playHarbor(atSec: 1));
+    await pv.settle(tester);
+    expect(h.services.focus.isOn, isFalse);
+    expect(
+      tester.getCenter(byLabel('Show lyrics')).dx,
+      greaterThan(tester.getCenter(byLabel('Repeat all')).dx),
+    );
+    await tester.tap(byLabel('Show lyrics'));
+    await tester.pump();
+    await pv.settle(tester);
+    expect(h.services.focus.isOn, isTrue);
+    expect(find.byType(FocusLyrics), findsOneWidget);
+    expect(find.text('Lyrics'), findsNothing);
+    expect(byLabel('Close lyrics'), findsNothing);
+    expect(tester.getCenter(_sharp).dx, lessThan(960));
+    expect(find.byType(FocusSide), findsNothing);
+
+    final line = find.byWidgetPredicate(
+      (widget) => widget is Text && widget.textSpan?.toPlainText() == 'First second',
+    );
+    Color? wordColor(int i) {
+      final span = tester.widget<Text>(line).textSpan! as TextSpan;
+      return (span.children![i] as TextSpan).style!.color;
+    }
+    expect(wordColor(0), AgColors.night.ink);
+    final viewport = tester.getRect(find.byType(FocusLyrics));
+    expect(tester.getCenter(line).dy, lessThan(viewport.center.dy));
+    h.services.player.position.value = const Duration(milliseconds: 2150);
+    await tester.pump();
+    expect(wordColor(1), AgColors.night.ink);
+    final next = find.text('Next line');
+    final startY = tester.getCenter(next).dy;
+    final quiet = tester.widget<Text>(next).style!.color!;
+    await tester.tap(next.hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final midY = tester.getCenter(next).dy;
+    final midColor = tester.widget<Text>(next).style!.color!;
+    expect(midColor.a, greaterThan(quiet.a));
+    expect(midColor.a, lessThan(AgColors.night.ink.a));
+    expect(midY, lessThan(startY));
+    await pv.settle(tester);
+    expect(tester.getCenter(next).dy, lessThan(midY));
+    expect(h.services.player.position.value, const Duration(seconds: 4));
+    expect(tester.widget<Text>(next).style?.color, AgColors.night.ink);
+
+    void play(int id) {
+      final track = h.services.library.likes.firstWhere((track) => track.id == id);
+      unawaited(h.services.player.playTracks([track]));
+    }
+    play(2);
+    await pv.settle(tester);
+    expect(find.text('Static lyrics'), findsOneWidget);
+    play(5);
+    await pv.settle(tester);
+    expect(find.byType(FocusLyrics), findsNothing);
+    expect(byLabel('Show lyrics'), findsNothing);
+    expect(byLabel('Lyrics unavailable'), findsOneWidget);
+    expect(tester.getCenter(_sharp).dx, closeTo(960, 0.5));
+    h.services.focus.exit();
+    await pv.settle(tester);
+    expect(byLabel('Lyrics unavailable'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(byLabel('Lyrics unavailable')));
+    expect(h.services.focus.isOn, isFalse);
+    expect(h.services.panel.isOpen, isFalse);
+  });
+
+  testWidgets('Focus hides the capsule after idle and pointer movement brings it back', (tester) async {
     await _boot(tester);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: const Offset(200, 300));
     await tester.pump();
     await _enter(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    final bar = find.byType(FloatingPlayer);
+    final visibleY = tester.getTopLeft(bar).dy;
     expect(_barOpacity(tester), 1);
-    await tester.pump(const Duration(seconds: 4));
-    expect(_barOpacity(tester), 1, reason: 'v6.1 keeps the capsule up');
+    await mouse.moveTo(const Offset(210, 310));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3010));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(_barOpacity(tester), inExclusiveRange(0, 1));
+    expect(tester.getTopLeft(bar).dy, greaterThan(visibleY));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(_barOpacity(tester), 0);
+    expect(bar.hitTestable(), findsNothing);
+    expect(find.byType(FocusSide), findsNothing);
+    expect(tester.getCenter(_sharp).dy, closeTo(540, 0.5));
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.none,
+    );
+    await mouse.moveTo(const Offset(220, 320));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_barOpacity(tester), 1);
+    expect(tester.getTopLeft(bar).dy, closeTo(visibleY, 0.5));
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
       isNot(SystemMouseCursors.none),
@@ -276,7 +432,7 @@ void main() {
     const size = Size(1920, 1032);
     final empty = FocusLayout.of(size, panelT: 0);
     expect(empty.side, closeTo(495.36, 0.01));
-    expect(empty.capWidth, 720);
+    expect(empty.capWidth, 704);
     expect(empty.cover.center.dx, closeTo(960, 0.5));
     expect(empty.capsule.top - empty.cover.bottom, 56);
     expect(empty.cover.top, closeTo(size.height - empty.capsule.bottom, 0.5));
@@ -289,12 +445,12 @@ void main() {
     expect(queue.capsule.center.dx, closeTo(554, 0.5));
     expect(FocusGeo.panelWidth(1400), 756);
     expect(FocusGeo.panelWidth(1399), 420);
-    expect(FocusGeo.capsuleWidth(800), 720);
+    expect(FocusGeo.capsuleWidth(800), 704);
     expect(FocusGeo.capsuleWidth(700), 668);
     expect(FocusGeo.capsuleWidth(560), 560);
   });
 
-  testWidgets('cover size, 56 dp gap, group centred; capsule 720 or 560', (tester) async {
+  testWidgets('cover size, 56 dp gap, group centred; capsule 704 or 560', (tester) async {
     expect(FocusGeo.side(const Size(1920, 1080)), closeTo(518.4, 0.01));
     expect(FocusGeo.side(const Size(2560, 1440)), 520);
     expect(FocusGeo.side(const Size(1280, 800)), 384);
@@ -312,7 +468,7 @@ void main() {
       expect(
         rect.top,
         closeTo(size.height - bar.bottom - FocusGeo.focusStats, 0.5),
-        reason: 'the group centres with the 20 dp reserve under the 76 dp bar, $size',
+        reason: 'the group centres with the stats reserve under the bar, $size',
       );
       expect(bar.bottom, lessThanOrEqualTo(size.height - 24 + 0.5), reason: 'the bar always fits');
       expect(bar.width, closeTo(lay.capWidth, 0.01));
