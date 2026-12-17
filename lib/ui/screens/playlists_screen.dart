@@ -286,6 +286,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
           children: [
             PageHeader(
               title: pl.title,
+              literalTitle: true,
               count: '${pl.trackCount}',
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,

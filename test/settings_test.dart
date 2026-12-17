@@ -2,6 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:scglow/ui/widgets/track_row.dart';
+import 'package:scglow/ui/widgets/page_parts.dart';
+import 'package:scglow/ui/widgets/icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scglow/app/profile.dart';
 import 'package:scglow/app/studio.dart';
@@ -24,6 +28,59 @@ void main() {
       pv.covers[RegExp(r'artworks-([a-z]+)-').firstMatch(url)?.group(1)] ??
           pv.covers['harbor']!,
     );
+  });
+  test(
+    'background reset restores theme and tint, including after import',
+    () async {
+      final h = pv.Harness();
+      await h.setUp(ThemeMode.system);
+      final a = h.services;
+      Profile.background(a, 0xffffff);
+      Profile.background(a, 0x131313);
+      Profile.theme(a, ThemeMode.dark);
+      expect(a.studio['background'], 0x131313);
+      expect(a.tint.value, isFalse);
+      final saved = Profile.capture(a);
+      Profile.reset(a);
+      Profile.apply(a, saved);
+      Profile.background(a, -1);
+      expect(a.theme.value, ThemeMode.system);
+      expect(a.tint.value, isTrue);
+      final legacy = Map.of(a.studio.values)
+        ..remove('previousTint')
+        ..remove('previousTheme');
+      expect(Studio.decode(legacy), Studio.defaults);
+    },
+  );
+  testWidgets('literal titles and keyboard access to an unliked heart', (
+    tester,
+  ) async {
+    var likes = 0;
+    final h = await pv.boot(
+      tester,
+      ThemeMode.dark,
+      home: Material(
+        child: Column(
+          children: [
+            const PageHeader(title: 'Night', literalTitle: true),
+            HeartButton(
+              liked: false,
+              revealOnFocus: true,
+              onTap: () => likes++,
+            ),
+          ],
+        ),
+      ),
+    );
+    h.services.studio.set('language', 2);
+    await pv.settle(tester);
+    expect(find.text('Night'), findsOneWidget);
+    expect(find.byType(AgIcon), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(find.byType(AgIcon), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(likes, 1);
   });
   test('history restores the search, section and track', () async {
     final h = pv.Harness();
@@ -107,6 +164,14 @@ void main() {
     );
     await pv.settle(tester);
     expect(find.text('Размытие меню'), findsOneWidget);
+    final slider = find.byType(Slider);
+    final drag = await tester.startGesture(tester.getCenter(slider));
+    await drag.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(a.studio['blur'], 24);
+    await drag.up();
+    await tester.pump();
+    expect(a.studio['blur'], greaterThan(24));
     await tester.tap(find.text('Отменить изменения'));
     await pv.settle(tester);
     expect(a.studio['accent'], -1);

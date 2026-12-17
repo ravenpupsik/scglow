@@ -71,12 +71,49 @@ class Profile {
     'reduce': null,
   });
 
+  static void background(AppServices a, int rgb) {
+    final p = a.studio;
+    if (rgb < 0) {
+      if (p['previousTheme'] >= 0) {
+        a.theme.set(ThemeMode.values[p['previousTheme']]);
+      }
+      if (p['previousTint'] >= 0) a.tint.set(p['previousTint'] == 1);
+      p.replace({
+        ...p.values,
+        'background': -1,
+        'previousTheme': -1,
+        'previousTint': -1,
+      });
+      return;
+    }
+    p.replace({
+      ...p.values,
+      'background': rgb,
+      if (p['previousTheme'] < 0) 'previousTheme': a.theme.value.index,
+      if (p['previousTint'] < 0) 'previousTint': a.tint.value ? 1 : 0,
+    });
+    a.theme.set(
+      Color(0xff000000 | rgb).computeLuminance() > .35
+          ? ThemeMode.light
+          : ThemeMode.dark,
+    );
+    a.tint.set(false);
+  }
+
+  static void theme(AppServices a, ThemeMode mode) {
+    if (a.theme.value == mode) return;
+    if (a.studio['background'] >= 0) background(a, -1);
+    a.theme.set(mode);
+  }
+
   static void preset(AppServices a, String name) {
     final (accent, background) = presets[name]!;
     a.studio.replace({
       ...a.studio.values,
       'accent': accent,
       'background': background,
+      'previousTheme': -1,
+      'previousTint': -1,
       'glass': 0,
       'blur': 24,
       'border': 100,

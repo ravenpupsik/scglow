@@ -1,5 +1,6 @@
 import 'strings.dart';
 import 'settings.dart';
+import '../app/profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -507,10 +508,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
                 if (mode == m) AgIcon(AgGlyph.check, color: c.ink, size: 16),
               ],
             ),
-            (){
-              if (app.studio['background']>=0) app.studio.set('background',-1);
-              app.theme.set(m);
-            },
+            () => Profile.theme(app, m),
           );
           Widget toggle(String label, BoolPref pref) => row(
             36,

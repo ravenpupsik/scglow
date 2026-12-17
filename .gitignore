@@ -43,6 +43,7 @@ _impl_previews/
 **/failures/
 
 # Local machine-specific scripts and secrets
+/.codex/
 *.local.ps1
 /scripts/local/
 .env

@@ -192,15 +192,11 @@ class _SettingsState extends State<SettingsCenter> {
   }
 
   void setColor(String key, int value) {
-    if (key == 'background' && value >= 0) {
-      app.theme.set(
-        Color(0xff000000 | value).computeLuminance() > .35
-            ? ThemeMode.light
-            : ThemeMode.dark,
-      );
-      app.tint.set(false);
+    if (key == 'background') {
+      Profile.background(app, value);
+    } else {
+      p.set(key, value);
     }
-    p.set(key, value);
   }
 
   Widget choice(
@@ -309,31 +305,38 @@ class _SettingsState extends State<SettingsCenter> {
     bool enabled = true,
   }) {
     final (lo, hi) = Studio.ranges[key]!;
-    return Row(
-      children: [
-        Expanded(
-          child: Semantics(
-            label: t(name),
-            child: Slider(
-              activeColor: c.accent,
-              inactiveColor: c.barRest,
-              min: lo.toDouble(),
-              max: hi.toDouble(),
-              divisions: hi - lo,
-              value: p[key].toDouble(),
-              onChanged: enabled ? (v) => p.set(key, v.round()) : null,
+    var draft = p[key];
+    return StatefulBuilder(
+      key: ValueKey(key),
+      builder: (context, update) => Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              label: t(name),
+              child: Slider(
+                activeColor: c.accent,
+                inactiveColor: c.barRest,
+                min: lo.toDouble(),
+                max: hi.toDouble(),
+                divisions: hi - lo,
+                value: draft.toDouble(),
+                onChanged: enabled
+                    ? (v) => update(() => draft = v.round())
+                    : null,
+                onChangeEnd: enabled ? (v) => p.set(key, v.round()) : null,
+              ),
             ),
           ),
-        ),
-        SizedBox(
-          width: 64,
-          child: Text(
-            '${p[key]}$unit',
-            textAlign: TextAlign.end,
-            style: AgType.tnum(12, c.ink),
+          SizedBox(
+            width: 64,
+            child: Text(
+              '$draft$unit',
+              textAlign: TextAlign.end,
+              style: AgType.tnum(12, c.ink),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -479,8 +482,7 @@ class _SettingsState extends State<SettingsCenter> {
       0,
       'Theme',
       choices(['System', 'Light', 'Night'], app.theme.value.index, (i) {
-        p.set('background', -1);
-        app.theme.set(ThemeMode.values[i]);
+        Profile.theme(app, ThemeMode.values[i]);
       }),
     );
     add(

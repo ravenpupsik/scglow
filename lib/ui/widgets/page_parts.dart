@@ -18,13 +18,14 @@ import 'track_row.dart';
 class PageHeader extends StatelessWidget {
   const PageHeader({
     super.key, required this.title, this.count, this.trailing,
-    this.libraryStyle = false,
+    this.libraryStyle = false, this.literalTitle = false,
   });
 
   final String title;
   final String? count;
   final Widget? trailing;
   final bool libraryStyle;
+  final bool literalTitle;
 
   static const contentTop = Dp.titleRow;
 
@@ -36,7 +37,7 @@ class PageHeader extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Flexible(
-          child: Text(context.tr(title),
+          child: Text(literalTitle ? title : context.tr(title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AgType.ui(22, c.ink, weight: libraryStyle ? 650 : 600)),

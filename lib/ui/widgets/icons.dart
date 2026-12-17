@@ -356,17 +356,21 @@ class AgIconPainter extends CustomPainter {
       ..cubicTo(s * .86, s * .55, s * .62, s * .69, s * .50, s * .81)
       ..close();
     canvas.drawPath(path, Paint()
-      ..color = const Color(0x76FF2947)
+      ..color = color.withAlpha(118)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
     canvas.drawPath(path, Paint()
-      ..shader = const RadialGradient(
-        center: Alignment(-0.45, -0.6),
+      ..shader = RadialGradient(
+        center: const Alignment(-0.45, -0.6),
         radius: 1.05,
-        colors: [Color(0xFFFF9CAB), Color(0xFFFF4567), Color(0xFF9E0B22)],
-        stops: [0, 0.30, 1],
+        colors: [
+          Color.lerp(color, const Color(0xffffffff), .58)!,
+          Color.lerp(color, const Color(0xffffffff), .14)!,
+          Color.lerp(color, const Color(0xff000000), .32)!,
+        ],
+        stops: const [0, 0.30, 1],
       ).createShader(path.getBounds()));
     canvas.drawPath(path, Paint()
-      ..color = const Color(0xBBFF8D90)
+      ..color = Color.lerp(color, const Color(0xffffffff), .5)!.withAlpha(187)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.65);
     canvas.drawOval(

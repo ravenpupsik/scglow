@@ -38,6 +38,8 @@ A portable `scglow-windows-<version>.zip` is still attached for older versions o
 
 ## Publishing a release
 
+Commit all release sources before building. Check `git status --short` and tag the exact commit used for the build. For the original 1.8.0+46 sources use commit `2a0faaf` (the historical tag contains only the version and dependency updates).
+
 Requirements: everything under [Build](#build), plus [Inno Setup 6.3+](https://jrsoftware.org/isdl.php).
 
 ```powershell

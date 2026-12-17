@@ -1173,7 +1173,22 @@ class CoverBlur extends StatelessWidget {
             colorFilter: ColorFilter.matrix(CoverBackground.tone(c.isNight)),
             child: _crossfade(context,
               art == null
-                  ? const SizedBox.expand(key: ValueKey('no-spot'))
+                  ? ValueListenableBuilder<PulseFrame>(
+                      key: const ValueKey('no-spot'),
+                      valueListenable: scene.pulse,
+                      builder: (context, frame, _) {
+                        if (frame.isRest) return const SizedBox.expand();
+                        final strength = (frame.bright / (CoverArt.brightGain - 1)).clamp(0.0, 1.0);
+                        return DecoratedBox(
+                          key: const ValueKey('accent-pulse'),
+                          decoration: BoxDecoration(gradient: RadialGradient(
+                            radius: .68 * frame.scale,
+                            colors: [c.accent.withValues(alpha: .24 * strength), c.accent.withAlpha(0)],
+                          )),
+                          child: const SizedBox.expand(),
+                        );
+                      },
+                    )
                   : _Spot(key: ValueKey(art.url), art: art, pulse: scene.pulse),
             ),
           ),

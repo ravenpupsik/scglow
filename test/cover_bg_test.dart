@@ -439,6 +439,12 @@ void main() {
       expect(washes(), findsNothing);
       expect(find.byType(SmokeBackground), findsOneWidget);
       expect(spots(), findsNothing, reason: 'Tint from cover off: no cover');
+      scene.pulse.value = const PulseFrame(1.05, .2);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('accent-pulse')), findsOneWidget);
+      scene.pulse.value = PulseFrame.rest;
+      await tester.pump();
+      expect(find.byKey(const ValueKey('accent-pulse')), findsNothing);
     });
 
     testWidgets('pulses on beats, the list never rebuilds, freezes on pause', (

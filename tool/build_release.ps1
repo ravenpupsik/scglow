@@ -8,6 +8,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if ((Test-Path -LiteralPath (Join-Path $root '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+  $pending = git -C $root status --porcelain --untracked-files=all -- lib windows assets test installer tool pubspec.yaml pubspec.lock
+  if ($LASTEXITCODE -ne 0 -or $pending) {
+    Write-Warning 'Release sources are uncommitted or could not be verified. Check git status before tagging this build.'
+  }
+}
 $pubspec = Get-Content -LiteralPath (Join-Path $root 'pubspec.yaml') -Raw
 if ($pubspec -notmatch '(?m)^version:\s*(\S+)') { throw 'version not found in pubspec.yaml' }
 $ver = $Matches[1]

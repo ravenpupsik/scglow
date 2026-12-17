@@ -133,7 +133,7 @@ class TrackRow extends StatelessWidget {
         onDoubleClick: onTap == null || blocked ? null : () => openFocusFor(context, track),
         onSecondaryTap: openMenu,
         builder: (context, s) {
-          final hovered = s.hovered || forceHover;
+          final hovered = s.hovered || s.focused || forceHover;
           Color? fill;
           if (s.pressed && !blocked) {
             fill = c.pressed;
@@ -183,8 +183,9 @@ class TrackRow extends StatelessWidget {
     final heart = SizedBox(
       width: libraryStyle ? 26 : 16,
       height: libraryStyle ? 26 : 16,
-      child: showHeart
+      child: showHeart || onLike != null
           ? HeartButton(
+              revealOnFocus: !showHeart,
               liked: liked,
               size: libraryStyle ? 26 : 16,
               glyphSize: 22,
@@ -365,6 +366,7 @@ class HeartButton extends StatelessWidget {
     this.color,
     this.glyphSize,
     this.glossy = false,
+    this.revealOnFocus = false,
   });
 
   final bool liked;
@@ -374,6 +376,7 @@ class HeartButton extends StatelessWidget {
 
   final double? glyphSize;
   final bool glossy;
+  final bool revealOnFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -381,7 +384,9 @@ class HeartButton extends StatelessWidget {
     return Interactive(
       semanticLabel: liked ? 'Remove from Likes' : 'Add to Likes',
       onTap: onTap,
-      builder: (context, state) => FocusRing(
+      builder: (context, state) => revealOnFocus && !state.focused && !state.hovered
+          ? SizedBox.square(dimension: size)
+          : FocusRing(
         show: state.focused,
         radius: size / 2,
         child: SizedBox.square(
