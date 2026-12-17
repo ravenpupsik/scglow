@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 abstract class JsonStore {
-  Future<Map<String, dynamic>?> read(String name);
+  /// With [strict], only a missing file counts as an empty store.
+  Future<Map<String, dynamic>?> read(String name, {bool strict = false});
   Future<void> write(String name, Map<String, dynamic> data);
   Future<void> delete(String name);
 }
@@ -15,13 +16,15 @@ class FileJsonStore implements JsonStore {
   File _file(String name) => File('${dir.path}${Platform.pathSeparator}$name.json');
 
   @override
-  Future<Map<String, dynamic>?> read(String name) async {
+  Future<Map<String, dynamic>?> read(String name, {bool strict = false}) async {
     try {
-      final f = _file(name);
-      if (!await f.exists()) return null;
-      final data = jsonDecode(await f.readAsString());
-      return data is Map<String, dynamic> ? data : null;
+      final data = jsonDecode(await _file(name).readAsString());
+      if (data is Map<String, dynamic>) return data;
+      throw const FormatException('Expected a JSON object');
+    } on PathNotFoundException {
+      return null;
     } catch (_) {
+      if (strict) rethrow;
       return null;
     }
   }
@@ -47,7 +50,7 @@ class MemoryJsonStore implements JsonStore {
   final Map<String, String> data = {};
 
   @override
-  Future<Map<String, dynamic>?> read(String name) async {
+  Future<Map<String, dynamic>?> read(String name, {bool strict = false}) async {
     final s = data[name];
     return s == null ? null : jsonDecode(s) as Map<String, dynamic>;
   }

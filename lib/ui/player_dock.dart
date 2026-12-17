@@ -29,8 +29,9 @@ const _controlShadow = Shadow(
 
 abstract final class PlayerGeo {
   static const coverX = 16.0;
-  static const coverY = transportY - Dp.playerCover / 2;
-  static const transportY = 40.0;
+  static const centerY = Dp.playerH / 2;
+  static const coverY = centerY - Dp.playerCover / 2;
+  static const transportY = 29.0;
   static const textX = coverX + Dp.playerCover + 11;
 
   // Dead zone around controls, so a near miss never toggles the panel.
@@ -38,21 +39,28 @@ abstract final class PlayerGeo {
 
   static const offsets = [-82.0, -46.0, 0.0, 46.0, 82.0];
 
-  static const seekY = Dp.playerH - 18;
-  static const timeX = 14.0;
+  static const seekY = Dp.playerH - 19;
   static const timeGap = 8.0;
   static const volRight = 16.0;
 
   static double width(double window) => FocusGeo.capsuleWidth(window);
 
+  static final _widths = <String,double>{};
+  static final _digits = RegExp(r'\d');
   static double timeW(int durationMs) {
-    final t = formatMs(durationMs).replaceAll(RegExp(r'\d'), '0');
+    final t = formatMs(durationMs).replaceAll(_digits, '0');
+    return _widths.putIfAbsent(t, () => _measure(t));
+  }
+
+  static double _measure(String t) {
     final tp = TextPainter(
       text: TextSpan(text: t, style: AgType.tnum(11, const Color(0xFF000000))),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
-    return tp.width.ceilToDouble();
+    final width = tp.width.ceilToDouble();
+    tp.dispose();
+    return width;
   }
 }
 
@@ -73,7 +81,6 @@ class FloatingPlayer extends StatelessWidget {
           player,
           app.library,
           app.details,
-          app.panel,
           app.focus,
           app.lyrics,
         ]),
@@ -83,26 +90,31 @@ class FloatingPlayer extends StatelessWidget {
           const barH = Dp.playerH;
           const seekY = PlayerGeo.seekY;
           const lyricsSize = 32.0;
-          const lyricsOffset = 103.0;
-          final mid = w - PlayerGeo.volRight - lyricsOffset - lyricsSize;
-          const volumeSpace = Dp.volW + 28 + 20;
+          // Reserve a minimum hit area for all five transport buttons on narrow windows.
+          final gutter = math.max(196.0, w * .275);
+          final rightGutter = math.min(gutter, w - gutter - 204);
+          final mid = (w + gutter - rightGutter) / 2;
           const ty = PlayerGeo.transportY;
           Widget at(int i, double size, Widget child) => Positioned(
             left: mid + PlayerGeo.offsets[i] - size / 2,
             top: ty - size / 2,
             child: child,
           );
-          final textRight = mid + PlayerGeo.offsets.first - _btn / 2 - 12;
+          final textRight = gutter - 6;
           final volX = w - PlayerGeo.volRight - Dp.volW;
+          final lyricsX = volX - 48 - lyricsSize;
+          const controlY = PlayerGeo.centerY;
           final timeW = PlayerGeo.timeW(track?.durationMs ?? 0);
-          final seekX = PlayerGeo.timeX + timeW + PlayerGeo.timeGap;
+          final inset = timeW + PlayerGeo.timeGap;
+          final seekX = gutter + inset;
+          final seekRight = rightGutter + inset;
           final comments = idle
               ? const <TrackComment>[]
               : app.details.of(track).comments ?? const <TrackComment>[];
           const g = PlayerGeo.guard;
           final transportL = mid + PlayerGeo.offsets.first - _btn / 2 - g;
           final hasLyrics = app.lyrics.lyrics != null;
-          final transportR = mid + lyricsOffset + lyricsSize + g;
+          final transportR = mid + PlayerGeo.offsets.last + _btn / 2 + g;
           return SizedBox(
             width: w,
             height: barH,
@@ -141,15 +153,15 @@ class FloatingPlayer extends StatelessWidget {
                         child: const _Guard(),
                       ),
                       Positioned(
-                        left: volX - 22 - 6 - g,
-                        width: Dp.volW + 22 + 6 + 2 * g,
-                        top: seekY - 15,
-                        height: 30,
+                        left: lyricsX - g,
+                        right: PlayerGeo.volRight - g,
+                        top: controlY - 22,
+                        height: 44,
                         child: const _Guard(),
                       ),
                       Positioned(
                         left: seekX - g,
-                        right: seekX + volumeSpace - g,
+                        right: seekRight - g,
                         top: seekY - SeekLine.zone / 2 - 2,
                         height: SeekLine.zone + 4,
                         child: const _Guard(),
@@ -164,8 +176,8 @@ class FloatingPlayer extends StatelessWidget {
                     ),
                     Positioned(
                       left: PlayerGeo.textX,
-                      top: ty - 38,
-                      height: 76,
+                      top: controlY - 36,
+                      height: 72,
                       width: math.max(0.0, textRight - PlayerGeo.textX),
                       child: _TrackSwap(
                         id: track?.id,
@@ -232,8 +244,8 @@ class FloatingPlayer extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: mid + lyricsOffset,
-                      top: ty - lyricsSize / 2,
+                      left: lyricsX,
+                      top: controlY - lyricsSize / 2,
                       child: Semantics(
                         toggled: app.lyrics.isOpen,
                         enabled: hasLyrics,
@@ -257,12 +269,12 @@ class FloatingPlayer extends StatelessWidget {
                     ),
                     Positioned(
                       left: volX - 38,
-                      top: seekY - 7,
+                      top: controlY - 7,
                       child: Container(width: 1, height: 14, color: c.ink.withValues(alpha: .18)),
                     ),
                     Positioned(
                       left: volX - 22 - 6,
-                      top: seekY - 15,
+                      top: controlY - 15,
                       child: PlainIcon(
                         glyph: player.muted ? AgGlyph.mute : AgGlyph.volume,
                         color: c.ink2,
@@ -276,7 +288,7 @@ class FloatingPlayer extends StatelessWidget {
                     ),
                     Positioned(
                       left: volX,
-                      top: seekY - 10,
+                      top: controlY - 10,
                       width: Dp.volW,
                       height: 20,
                       child: VolumeLine(
@@ -286,7 +298,7 @@ class FloatingPlayer extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: PlayerGeo.timeX,
+                      left: gutter,
                       width: timeW + 2,
                       top: seekY - 8,
                       height: 16,
@@ -298,7 +310,7 @@ class FloatingPlayer extends StatelessWidget {
                     ),
                     Positioned(
                       left: seekX,
-                      right: seekX + volumeSpace,
+                      right: seekRight,
                       top: seekY - SeekLine.zone / 2,
                       height: SeekLine.zone,
                       child: SeekLine(
@@ -310,7 +322,7 @@ class FloatingPlayer extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      right: PlayerGeo.timeX + volumeSpace,
+                      right: rightGutter,
                       width: timeW + 2,
                       top: seekY - 8,
                       height: 16,
@@ -566,6 +578,7 @@ class _TrackSwapState extends State<_TrackSwap> with SingleTickerProviderStateMi
     if (widget.enabled && old.id != null && widget.id != null && move != TrackMove.fade) {
       _old = old.child;
       _dir = move == TrackMove.forward ? 1 : -1;
+      _ctl.duration = FocusGeo.textSwap * AppScope.of(context).studio.timeFactor;
       _ctl.forward(from: 0);
     } else {
       _old = null;
@@ -635,14 +648,14 @@ class _NowPlaying extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final small = box.maxWidth < 260;
-              final title = AgType.ui(small ? 14 : 16, c.ink, weight: 700)
+              final title = AgType.ui(small ? 14 : 15, c.ink, weight: 700)
                   .copyWith(height: 1.18, letterSpacing: -.3);
               return Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   MarqueeText(track.title, style: title, maxLines: 2),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   ArtistName(
                     track: track,
                     style: AgType.ui(small ? 12 : 13, c.ink2),

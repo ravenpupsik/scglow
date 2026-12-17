@@ -388,10 +388,10 @@ abstract final class Dp {
   static const playBtn = 40.0;
   static const transportIcon = 22.0;
   static const playerMinW = 560.0;
-  static const playerMaxW = 704.0;
-  static const playerH = 106.0;
+  static const playerMaxW = column;
+  static const playerH = 82.0;
   static const playerBottom = 16.0;
-  static const playerCover = 56.0;
+  static const playerCover = 50.0;
   static const seek = 3.5;
   static const seekHover = 5.5;
   static const seekThumb = 10.0;

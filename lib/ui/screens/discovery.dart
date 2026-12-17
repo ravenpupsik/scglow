@@ -78,7 +78,6 @@ class _DiscoveryState extends State<Discovery> {
     ].contains(r.page)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (r.page == Destination.discover) col.search(r.name);
         load();
       });
     }
@@ -750,7 +749,7 @@ class _DiscoveryState extends State<Discovery> {
         if (list.isNotEmpty) ...[
           pill(
             t('Play all'),
-            () => app.player.playTracks(list),
+            () => app.player.playTracks(list, shuffle: false),
             active: true,
             glyph: Icons.play_arrow_rounded,
           ),

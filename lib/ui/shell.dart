@@ -516,7 +516,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     if (_lyricsAnim.value != target || _lyricsAnim.isAnimating) {
       _lyricsAnim.animateTo(
         target,
-        duration: _reduce ? Duration.zero : const Duration(milliseconds: 350),
+        duration: _reduce ? Duration.zero : const Duration(milliseconds: 350) * _app!.studio.timeFactor,
         curve: Curves.easeInOutCubic,
       );
     }
@@ -534,6 +534,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       if (_reduce) {
         _focusHide.value = 0;
       } else if (_focusHide.status != AnimationStatus.reverse) {
+        _focusHide.reverseDuration = const Duration(milliseconds: 190) * app.studio.timeFactor;
         _focusHide.reverse();
       }
     }
@@ -548,6 +549,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       if (_reduce) {
         _focusHide.value = 1;
       } else {
+        _focusHide.duration = const Duration(milliseconds: 300) * app.studio.timeFactor;
         _focusHide.forward();
       }
     });
@@ -557,11 +559,11 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final t = _app?.player.current;
     if (t == null || t.id == _preloaded) return;
     _preloaded = t.id;
-    final next = _app?.player.upNext;
-    final q = _app?.player.queue;
-    final pi = q?.previousIndex();
-    final prev = q == null || pi == null || pi == q.index ? null : q.items[pi];
-    for (final track in [t, if (next != null && next.isNotEmpty) next.first, ?prev]) {
+    final q = _app!.player.queue;
+    final pi = q.previousIndex();
+    final ni = q.nextIndex();
+    for (final track in [t, if (ni != null && ni != q.index) q.trackAt(ni),
+      if (pi != null && pi != q.index && pi != ni) q.trackAt(pi)]) {
       final url = FocusGeo.artUrlOf(track);
       if (url != null) {
         precacheImage(FocusGeo.provider(url), context, onError: (_, _) {});
@@ -742,6 +744,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             child: LayoutBuilder(
               builder: (context, box) {
                 final size = box.biggest;
+                final normalW = PlayerGeo.width(size.width);
+                final panelW = FocusLayout.of(size, panelT: 1).capWidth;
+                final restCap = FocusLayout.restCapsule(size, normalW);
+                final restRect = CoverBackground.coverRect(size);
                 return ListenableBuilder(
                   listenable: app.nav,
                   builder: (context, _) {
@@ -758,7 +764,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         final listInner = g.listInner(open: listOpen);
                         final listRest = g.listRestLeft(listInner);
                         final lay = FocusLayout.of(size, panelT: _anim.value);
-                        final restCap = FocusLayout.restCapsule(size, PlayerGeo.width(size.width));
                         final v = _focusAnim.value;
                         final heroT = reduce ? v : _heroFade.value;
                         final glowT = glowAnim.value;
@@ -766,10 +771,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         // From the first frame of enter the cover layer sits above
                         // the chrome, and stays there until the exit has finished.
                         final raised = inFocus || app.focus.isOn;
-                        final normalW = PlayerGeo.width(size.width);
                         final barT = reduce ? (inFocus ? 1.0 : 0.0) : heroT;
-                        final barW = normalW + (lay.capWidth - normalW) * barT;
-                        final restRect = CoverBackground.coverRect(size);
+                        // Lay out controls once at the destination width. Only the
+                        // player's centre travels with the opening panel.
+                        final barW = app.focus.isOn && _wantOpen ? panelW : normalW;
                         final hidden = Curves.easeInOutCubic.transform(_focusHide.value) * v;
                         final normalCoverRect = reduce
                             ? lay.cover
@@ -796,7 +801,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             ? normalCoverRect
                             : Rect.lerp(normalCoverRect, lyricsLayout.cover, lyricsT)!;
                         final capPos = Offset(
-                          normalCapPos.dx,
+                          (size.width + (lay.leftWidth - size.width) * barT - barW) / 2,
                           normalCapPos.dy + (lyricsBarTop - normalCapPos.dy) * lyricsT,
                         );
                         final sidesOpacity = app.lyrics.isOpen && _focusAnim.isAnimating
@@ -1029,7 +1034,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                       opacity: lyricsT,
                                       child: RepaintBoundary(
                                         child: AnimatedSwitcher(
-                                          duration: reduce ? Duration.zero : FocusGeo.textSwap,
+                                          duration: reduce ? Duration.zero : FocusGeo.textSwap * app.studio.timeFactor,
                                           child: FocusLyrics(
                                             key: ObjectKey(lyrics),
                                             lyrics: lyrics,

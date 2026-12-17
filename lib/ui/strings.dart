@@ -11,6 +11,8 @@ const _ru = <String, String>{
   "Artist contains": "По имени исполнителя",
   "Unplayed likes": "Ещё не слушал",
   "Could not save collection": "Ошибка сохранения медиатеки",
+  "Could not open collection. Local changes are paused.":
+      "Не удалось открыть медиатеку. Сохранение изменений приостановлено.",
   "Library is loading": "Медиатека загружается",
   "New playlist": "Новый плейлист",
   "Edit playlist": "Изменить плейлист",
@@ -159,6 +161,9 @@ const _ru = <String, String>{
   "Log out…": "Выйти…",
   "Log out": "Выйти",
   "Lyrics unavailable": "Текст недоступен",
+  "Lyrics": "Текст песни",
+  "Synced": "Синхронизация",
+  "Plain text": "Без синхронизации",
   "Maximize": "Развернуть",
   "Medium": "Средний",
   "Microsoft Edge could not be started for Google sign-in.":

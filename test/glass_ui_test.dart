@@ -37,14 +37,14 @@ void main() {
     ArtCache.override = (url) => MemoryImage(pv.covers['harbor']!);
   });
 
-  testWidgets('floating capsule: 106 dp, 704 at 1280, centred, 16 dp up',
+  testWidgets('floating capsule: 82 dp, 1140 at 1280, centred, 16 dp up',
       (tester) async {
     final h = await pv.boot(tester, ThemeMode.dark);
     await tester.runAsync(() => h.playHarbor());
     await pv.settle(tester);
     expect(find.byType(BackdropFilter), findsNothing);
     final r = tester.getRect(find.byType(FloatingPlayer));
-    expect(r.size, const Size(704, 106));
+    expect(r.size, const Size(1140, 82));
     expect(r.center.dx, closeTo(640, 0.01));
     expect(800 - r.bottom, closeTo(Dp.playerBottom, 0.01));
     expect(find.byType(PlayDrop), findsOneWidget);
@@ -57,9 +57,9 @@ void main() {
   test('capsule keeps the reference width unless space is limited', () {
     expect(PlayerGeo.width(592), 560);
     expect(PlayerGeo.width(700), 668);
-    expect(PlayerGeo.width(960), 704);
-    expect(PlayerGeo.width(1280), 704);
-    expect(PlayerGeo.width(1920), 704);
+    expect(PlayerGeo.width(960), 928);
+    expect(PlayerGeo.width(1280), 1140);
+    expect(PlayerGeo.width(1920), 1140);
   });
 
   testWidgets('track menu follows the clicked row and copies its link by keyboard',
@@ -152,7 +152,8 @@ void main() {
       final rect = tester.getRect(label);
       expect(tester.widget<Text>(label).maxLines, 2);
       expect(rect.right, lessThan(heart.left));
-      expect(rect.bottom, lessThan(seek.top));
+      expect(rect.right, lessThan(seek.left));
+      expect(rect.bottom, lessThan(tester.getRect(dock).bottom));
     }
     if (const bool.fromEnvironment('DOCK_PREVIEW')) {
       expect(tester.getSize(inside(find.text(title))).height, greaterThan(30));
@@ -342,7 +343,7 @@ void main() {
     expect(panel.bottom, closeTo(playerY - 16, 0.5));
     expect(card.bottom, lessThanOrEqualTo(playerY - 20 + 0.5));
     final capsule = tester.getRect(find.byType(FloatingPlayer));
-    expect(capsule.size, const Size(704, Dp.playerH));
+    expect(capsule.size, const Size(1140, Dp.playerH));
     expect(capsule.top, closeTo(playerY, 0.01));
     for (final t in ['Queue', 'Related', 'Comments', 'Now playing', 'Next up']) {
       expect(find.descendant(of: find.byType(TrackPanelView), matching: find.text(t)),
@@ -444,6 +445,25 @@ void main() {
     expect(h.services.nav.section, Section.playlists);
   });
 
+  Future<void> settingsPage(WidgetTester tester, String page) async {
+    await tester.tap(byLabel('Account'));
+    await pv.settle(tester);
+    expect(find.text('UI scale'), findsNothing);
+    expect(find.text('Transparent background'), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(AvatarMenu), matching: find.text('Settings')));
+    await pv.settle(tester);
+    await tester.tap(find.byTooltip(page));
+    await pv.settle(tester);
+  }
+
+  Future<void> flip(WidgetTester tester, String label) async {
+    final control = find.ancestor(of: find.text(label), matching: find.byType(Row)).first;
+    final toggle = find.descendant(of: control, matching: find.byType(Switch));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await pv.settle(tester);
+  }
+
   testWidgets('UI scale resizes the entire app and persists without restarting playback', (tester) async {
     final h = await pv.boot(tester, ThemeMode.dark, size: const Size(1100, 720));
     await tester.runAsync(() => h.playHarbor());
@@ -451,8 +471,7 @@ void main() {
     final player = h.services.player;
     final track = player.current;
     expect(h.services.uiScale.value, UiScale.medium);
-    await tester.tap(byLabel('Account'));
-    await pv.settle(tester);
+    await settingsPage(tester, 'Accessibility');
     for (final scale in [UiScale.large, UiScale.small, UiScale.medium]) {
       await tester.tap(find.text(scale.label));
       await pv.settle(tester);
@@ -471,7 +490,7 @@ void main() {
     final h = await pv.boot(tester, ThemeMode.light);
     await tester.tap(byLabel('Account'));
     await pv.settle(tester);
-    expect(find.text('Theme'), findsOneWidget);
+    expect(find.text('Check for updates'), findsOneWidget);
     expect(find.text('System'), findsOneWidget);
     await tester.tap(find.text('Night'));
     await pv.settle(tester);
@@ -479,7 +498,7 @@ void main() {
     expect(h.services.prefs!.getString('theme_mode'), isNotNull);
   });
 
-  testWidgets('window transparency follows the theme and the account switch', (tester) async {
+  testWidgets('window transparency follows the theme and the settings switch', (tester) async {
     final h = await pv.boot(tester, ThemeMode.light);
     double backgroundOpacity() => tester.widget<Opacity>(
       find.ancestor(of: find.byType(CoverBackground), matching: find.byType(Opacity)).first,
@@ -488,13 +507,12 @@ void main() {
     h.services.theme.set(ThemeMode.dark);
     await tester.pump();
     expect(backgroundOpacity(), 0.95);
-    await tester.tap(byLabel('Account'));
-    await pv.settle(tester);
-    await tester.tap(find.text('Transparent background'));
+    await settingsPage(tester,'Glass & background');
+    await flip(tester,'Transparent background');
     await tester.pump();
     expect(backgroundOpacity(), 1);
     expect(h.services.prefs!.getBool('translucent_window'), isFalse);
-    await tester.tap(find.text('Transparent background'));
+    await flip(tester,'Transparent background');
     await tester.pump();
     expect(backgroundOpacity(), 0.95);
   });
@@ -504,15 +522,14 @@ void main() {
     final h = await pv.boot(tester, ThemeMode.dark);
     expect(h.services.tint.value, isTrue);
     expect(h.services.pulse.value, isTrue);
-    await tester.tap(byLabel('Account'));
-    await pv.settle(tester);
-    expect(find.text('Off automatically if Windows\nreduce animations is on.'),
-        findsOneWidget);
-    await tester.tap(find.text('Tint from cover'));
+    await settingsPage(tester, 'Glass & background');
+    await flip(tester, 'Tint from cover');
     await pv.settle(tester);
     expect(h.services.tint.value, isFalse);
     expect(h.services.prefs!.getBool('tint_from_cover'), isFalse);
-    await tester.tap(find.text('Pulse to beat'));
+    await tester.tap(find.byTooltip('Motion'));
+    await pv.settle(tester);
+    await flip(tester,'Pulse to beat');
     await pv.settle(tester);
     expect(h.services.pulse.value, isFalse);
     expect(h.services.prefs!.getBool('pulse_to_beat'), isFalse);
@@ -619,10 +636,10 @@ void main() {
     final play = x(find.byType(PlayDrop));
     final next = x(btn({AgGlyph.next}));
     final repeat = x(btn({AgGlyph.repeat, AgGlyph.repeatOne}));
-    expect(play, greaterThan(tester.getCenter(find.byType(FloatingPlayer)).dx));
+    expect(play, closeTo(tester.getCenter(find.byType(FloatingPlayer)).dx, .01));
     final volume = tester.getRect(find.byType(VolumeLine));
     final seek = tester.getRect(find.byType(SeekLine));
-    expect(volume.center.dy, closeTo(seek.center.dy, .01));
+    expect(volume.center.dy, closeTo(tester.getCenter(find.byType(FloatingPlayer)).dy, .01));
     expect(volume.left, greaterThan(seek.right));
     expect(next - play, closeTo(play - prev, 0.01));
     expect(repeat - play, closeTo(play - shuffle, 0.01));

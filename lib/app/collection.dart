@@ -102,10 +102,10 @@ class Collection extends ChangeNotifier {
     close();
     final epoch = _epoch;
     await _pending;
-    final data = await store.read('collection_$uid');
-    if (epoch != _epoch) return;
-    if (data != null) {
-      try {
+    try {
+      final data = await store.read('collection_$uid', strict: true);
+      if (epoch != _epoch) return;
+      if (data != null) {
         final tracks = (data['tracks'] as List)
             .map((m) => Track.fromJson(Map<String, dynamic>.from(m)))
             .toList();
@@ -120,14 +120,19 @@ class Collection extends ChangeNotifier {
         queries.addAll(List<String>.from(data['queries']));
         recording = data['recording'] as bool;
         _tracks.addAll({for (final t in tracks) t.id: t});
+        if (events.any((event) => !_tracks.containsKey(event.id)) ||
+            lists.any((list) => list.ids.any((id) => !_tracks.containsKey(id)))) {
+          throw const FormatException('Missing track in collection');
+        }
         shelves.addAll(lists);
         history.addAll(events);
-      } catch (_) {
-        close();
-        failed = true;
-        notifyListeners();
-        return;
       }
+    } catch (_) {
+      if (epoch != _epoch) return;
+      close();
+      failed = true;
+      notifyListeners();
+      return;
     }
     _uid = uid;
     _index = null;

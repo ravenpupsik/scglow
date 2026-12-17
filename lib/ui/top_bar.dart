@@ -1,6 +1,7 @@
 import 'strings.dart';
 import 'settings.dart';
 import '../app/profile.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -49,41 +50,59 @@ class TopBar extends StatelessWidget {
           const avR = _winW + 10;
           const searchRight = avR + Dp.avatar + 46;
           final centeredTabs = (w - Dp.tabsW) / 2;
-          final searchWidth = (centeredTabs - searchRight - 12)
-              .clamp(w < 620 ? 96.0 : 120.0, Dp.searchW);
-          final tabsLeft = centeredTabs
-              .clamp(0.0, (w - searchRight - searchWidth - Dp.tabsW - 12).clamp(0.0, w));
+          final searchWidth = (centeredTabs - searchRight - 12).clamp(
+            w < 620 ? 96.0 : 120.0,
+            Dp.searchW,
+          );
+          final tabsLeft = centeredTabs.clamp(
+            0.0,
+            (w - searchRight - searchWidth - Dp.tabsW - 12).clamp(0.0, w),
+          );
           return Stack(
             children: [
               const Positioned.fill(child: DragZone()),
-              if (w >= 790) const Positioned(
-                left: 20,
-                top: 0,
-                bottom: 0,
-                child: FocusChrome(
-                  layer: FocusChromeLayer.brand,
-                  child: IgnorePointer(child: Center(child: Wordmark())),
+              if (w >= 790)
+                const Positioned(
+                  left: 20,
+                  top: 0,
+                  bottom: 0,
+                  child: FocusChrome(
+                    layer: FocusChromeLayer.brand,
+                    child: IgnorePointer(child: Center(child: Wordmark())),
+                  ),
                 ),
-              ),
               Positioned(
                 left: tabsLeft,
                 top: (Dp.topBar - Dp.tabsH) / 2,
-                child: const FocusChrome(layer: FocusChromeLayer.tabs, child: NavTabs()),
+                child: const FocusChrome(
+                  layer: FocusChromeLayer.tabs,
+                  child: NavTabs(),
+                ),
               ),
               Positioned(
                 right: searchRight,
                 top: (Dp.topBar - Dp.searchH) / 2,
                 width: searchWidth,
-                child: const FocusChrome(layer: FocusChromeLayer.brand, child: SearchField()),
+                child: const FocusChrome(
+                  layer: FocusChromeLayer.brand,
+                  child: SearchField(),
+                ),
               ),
               Positioned(
-                right: avR + Dp.avatar + 4, top: (Dp.topBar-36)/2,
-                child: FocusChrome(layer: FocusChromeLayer.brand, child: SettingsButton()),
+                right: avR + Dp.avatar + 4,
+                top: (Dp.topBar - 36) / 2,
+                child: FocusChrome(
+                  layer: FocusChromeLayer.brand,
+                  child: SettingsButton(),
+                ),
               ),
               const Positioned(
                 right: avR,
                 top: (Dp.topBar - Dp.avatar) / 2,
-                child: FocusChrome(layer: FocusChromeLayer.brand, child: AvatarButton()),
+                child: FocusChrome(
+                  layer: FocusChromeLayer.brand,
+                  child: AvatarButton(),
+                ),
               ),
             ],
           );
@@ -149,54 +168,56 @@ class MarkPainter extends CustomPainter {
 class NavTabs extends StatelessWidget {
   const NavTabs({super.key});
 
-  static const _labels = ['Likes', 'Playlists', 'Queue'];
-  static const _inset = 3.0;
-  static const _selW = 86.0;
+  static const _tabs = [
+    (Section.home, 'Home', Icons.home_rounded, BrowseRoute(Destination.home)),
+    (Section.likes, 'Likes', Icons.favorite_rounded, LikesRoute()),
+    (
+      Section.playlists,
+      'Playlists',
+      Icons.library_music_rounded,
+      PlaylistsRoute(),
+    ),
+    (Section.queue, 'Queue', Icons.queue_music_rounded, QueueRoute()),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final nav = AppScope.of(context).nav;
     final c = AgColors.of(context);
-    return ListenableBuilder(
-      listenable: app.nav,
-      builder: (context, _) {
-        final sel = switch (app.nav.section) {
-          Section.likes => 0,
-          Section.playlists => 1,
-          Section.queue => 2,
-          Section.home => 3,
-        };
-        const restW = (Dp.tabsW - 38 - 2 * _inset - _selW) / 2;
-        final widths = [for (var i = 0; i < 3; i++) sel==3 ? (Dp.tabsW-38-2*_inset)/3 : i == sel ? _selW : restW,38.0];
-        double leftOf(int i) =>
-            i==3 ? _inset : _inset + 38 + widths.take(i).fold<double>(0, (a, b) => a + b);
-        final routes = [
-          () => app.nav.go(const LikesRoute()),
-          () => app.nav.go(const PlaylistsRoute()),
-          () => app.nav.go(const QueueRoute()),
-          () => app.nav.go(const BrowseRoute(Destination.home)),
-        ];
-        return Container(
-          width: Dp.tabsW,
-          height: Dp.tabsH,
-          decoration: c.card(fill: c.pillFill, radius: Dp.tabsH / 2),
-          child: Stack(
+    final duration = MotionScope.duration(context, 215);
+    return Container(
+      width: Dp.tabsW,
+      height: Dp.tabsH,
+      padding: const EdgeInsets.all(2),
+      decoration: c.card(fill: c.pillFill, radius: Dp.tabsH / 2),
+      child: ListenableBuilder(
+        listenable: nav,
+        builder: (context, _) {
+          final selected = _tabs.indexWhere((tab) => tab.$1 == nav.section);
+          const weights = [66, 58, 90, 68];
+          final offset = weights.take(selected).fold(0, (a, b) => a + b);
+          final center = offset + weights[selected] / 2;
+          const indicator = 42.0;
+          return Stack(
+            fit: StackFit.expand,
             children: [
-              AnimatedPositioned(
-                duration: MotionScope.duration(context, 215),
+              AnimatedAlign(
+                duration: duration,
                 curve: Curves.easeOutCubic,
-                left: leftOf(sel) - 1,
-                top: _inset - 1,
-                width: widths[sel],
-                height: Dp.tabsH - 2 * _inset,
-                child: DecoratedBox(
+                alignment: Alignment(
+                  2 * (center - indicator / 2) / (Dp.tabsW - 6 - indicator) - 1,
+                  0,
+                ),
+                child: Container(
+                  width: indicator,
+                  height: Dp.tabsH - 6,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
                         Color.alphaBlend(
-                          Colors.white.withValues(alpha: c.isNight ? 0.16 : 0.55),
+                          Colors.white.withValues(alpha: c.isNight ? .16 : .55),
                           c.tabThumb,
                         ),
                         c.tabThumb,
@@ -207,38 +228,50 @@ class NavTabs extends StatelessWidget {
                   ),
                 ),
               ),
-              for (var i = 0; i < 4; i++)
-                AnimatedPositioned(
-                  duration: MotionScope.duration(context, 215),
-                  curve: Curves.easeOutCubic,
-                  left: leftOf(i) - 1,
-                  top: _inset - 1,
-                  width: widths[i],
-                  height: Dp.tabsH - 2 * _inset,
-                  child: Interactive(
-                    onTap: routes[i],
-                    builder: (context, s) => FocusRing(
-                      show: s.focused,
-                      radius: Dp.tabsH / 2,
-                      child: Center(
-                        child: i==3 ? Icon(Icons.home_rounded,size:19,color:sel==3?c.ink:c.ink2,semanticLabel:context.tr('Home')) : Text(
-                          context.tr(_labels[i]),
-                          style: i == sel
-                              ? AgType.ui(13, c.ink, weight: 600)
-                              : AgType.ui(
-                                  13,
-                                  s.hovered ? c.ink : c.ink2,
-                                  weight: 450,
-                                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, tab) in _tabs.indexed)
+                    Expanded(
+                      flex: weights[i],
+                      child: Semantics(
+                        selected: i == selected,
+                        child: Interactive(
+                          semanticLabel: i == selected ? tab.$2 : null,
+                          onTap: () => nav.go(tab.$4),
+                          builder: (context, s) => FocusRing(
+                            show: s.focused,
+                            radius: Dp.tabsH / 2,
+                            child: Center(
+                              child: AnimatedSwitcher(
+                                duration: duration,
+                                switchInCurve: Curves.easeOutCubic,
+                                child: i == selected
+                                    ? Icon(tab.$3, size: 19, color: c.ink)
+                                    : FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          context.tr(tab.$2),
+                                          maxLines: 1,
+                                          style: AgType.ui(
+                                            13,
+                                            s.hovered ? c.ink : c.ink2,
+                                            weight: 450,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
+                ],
+              ),
             ],
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -294,71 +327,82 @@ class _SearchFieldState extends State<SearchField> {
   @override
   Widget build(BuildContext context) {
     final c = AgColors.of(context);
-    return LayoutBuilder(builder: (context, constraints) => ListenableBuilder(
-      listenable: Listenable.merge([_controller, _focus]),
-      builder: (context, _) {
-        final hasQuery = _controller.text.isNotEmpty;
-        return Container(
-          height: Dp.searchH,
-          padding: const EdgeInsets.only(left: 9, right: 7),
-          decoration: BoxDecoration(
-            color: c.pillFill,
-            borderRadius: BorderRadius.circular(Dp.searchH / 2),
-            border: Border.all(color: _focus.hasFocus ? c.focus : c.rim),
-          ),
-          child: Row(
-            children: [
-              AgIcon(AgGlyph.search, color: _focus.hasFocus ? c.ink2 : c.muted, size: 20),
-              const SizedBox(width: 5),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _focus.requestFocus,
-                  child: Center(
-                    child: TextField(
-                      controller: _controller,
-                      focusNode: _focus,
-                      onChanged: (v) => _nav?.query.value = v,
-                      onSubmitted: (v) {
-                        if(v.trim().isEmpty)return;
-                        _focus.unfocus();
-                        _nav?.go(BrowseRoute(Destination.discover,name:v.trim()));
-                      },
-                      cursorHeight: 14,
-                      cursorWidth: 1.2,
-                      style: AgType.ui(13, c.ink, weight: 500),
-                      decoration: InputDecoration(
-                        isCollapsed: true,
-                        border: InputBorder.none,
-                        hintText: context.tr('Search library'),
-                        hintStyle: AgType.ui(12, c.muted),
+    return LayoutBuilder(
+      builder: (context, constraints) => ListenableBuilder(
+        listenable: Listenable.merge([_controller, _focus]),
+        builder: (context, _) {
+          final hasQuery = _controller.text.isNotEmpty;
+          return Container(
+            height: Dp.searchH,
+            padding: const EdgeInsets.only(left: 9, right: 7),
+            decoration: BoxDecoration(
+              color: c.pillFill,
+              borderRadius: BorderRadius.circular(Dp.searchH / 2),
+              border: Border.all(color: _focus.hasFocus ? c.focus : c.rim),
+            ),
+            child: Row(
+              children: [
+                AgIcon(
+                  AgGlyph.search,
+                  color: _focus.hasFocus ? c.ink2 : c.muted,
+                  size: 20,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _focus.requestFocus,
+                    child: Center(
+                      child: TextField(
+                        controller: _controller,
+                        focusNode: _focus,
+                        onChanged: (v) => _nav?.query.value = v,
+                        onSubmitted: (v) {
+                          if (v.trim().isEmpty) return;
+                          _focus.unfocus();
+                          _nav?.go(
+                            BrowseRoute(Destination.discover, name: v.trim()),
+                          );
+                        },
+                        cursorHeight: 14,
+                        cursorWidth: 1.2,
+                        style: AgType.ui(13, c.ink, weight: 500),
+                        decoration: InputDecoration(
+                          isCollapsed: true,
+                          border: InputBorder.none,
+                          hintText: context.tr('Search library'),
+                          hintStyle: AgType.ui(12, c.muted),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (hasQuery)
-                IconBtn(
-                  glyph: AgGlyph.close,
-                  color: c.ink2,
-                  size: 24,
-                  iconSize: 18,
-                  semanticLabel: 'Clear search',
-                  onTap: () {
-                    _nav?.query.value = '';
-                    _focus.requestFocus();
-                  },
-                )
-              else if (constraints.maxWidth >= 202 && !_focus.hasFocus)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, right: 2),
-                  child: Text(context.tr('Ctrl+F'), style: AgType.ui(10, c.muted)),
-                ),
-            ],
-          ),
-        );
-      },
-    ));
+                if (hasQuery)
+                  IconBtn(
+                    glyph: AgGlyph.close,
+                    color: c.ink2,
+                    size: 24,
+                    iconSize: 18,
+                    semanticLabel: 'Clear search',
+                    onTap: () {
+                      _nav?.query.value = '';
+                      _focus.requestFocus();
+                    },
+                  )
+                else if (constraints.maxWidth >= 202 && !_focus.hasFocus)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, right: 2),
+                    child: Text(
+                      context.tr('Ctrl+F'),
+                      style: AgType.ui(10, c.muted),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -371,7 +415,8 @@ class AvatarButton extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
-    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
     final at = box.localToGlobal(
       Offset(box.size.width, box.size.height + 6),
       ancestor: overlay,
@@ -395,6 +440,7 @@ class AvatarButton extends StatelessWidget {
       items: const [AvatarMenu()],
     );
     if (!context.mounted) return;
+    if (choice == 'settings') showSettings(context);
     if (choice == 'logout') await confirmLogout(context);
     if (choice == 'update' && context.mounted) await showUpdateDialog(context);
   }
@@ -452,18 +498,12 @@ class AvatarButton extends StatelessWidget {
 class AvatarMenu extends PopupMenuEntry<String> {
   const AvatarMenu({super.key});
 
-  static const width = 214.0;
-  static const _pad = 6.0;
-
+  static const width = 238.0;
   @override
-  double get height => _pad * 2 + 28 + 3 * 30 + 9 + 28 + 30 + 9 +
-      36 * 4 + _hintH + 9 + 22 + 32 + 9 + 32;
-
-  static const _hintH = 30.0;
-
+  double get height => 2 * 8 + 42 + 32 + 2 * 9 + 3 * 36;
   @override
-  bool represents(String? value) => value == 'logout' || value == 'update';
-
+  bool represents(String? value) =>
+      const {'settings', 'update', 'logout'}.contains(value);
   @override
   State<AvatarMenu> createState() => _AvatarMenuState();
 }
@@ -473,228 +513,138 @@ class _AvatarMenuState extends State<AvatarMenu> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final c = AgColors.of(context);
-    Widget row(double h, Widget child, VoidCallback onTap) => Interactive(
-      onTap: onTap,
+    final duration = MotionScope.duration(context, 130);
+    Widget action(String id, IconData icon, String label) => Interactive(
+      onTap: () => Navigator.of(context).pop(id),
       builder: (context, s) => AnimatedContainer(
-        duration: MotionScope.duration(context, 125),
-        curve: Curves.easeOutCubic,
-        height: h,
-        padding: const EdgeInsets.only(left: 10, right: 8),
+        height: 36,
+        duration: duration,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: s.pressed ? c.pressed : s.hovered || s.focused ? c.hover : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          color: s.pressed
+              ? c.pressed
+              : s.hovered || s.focused
+              ? c.hover
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
         ),
-        child: child,
+        child: Row(
+          children: [
+            Icon(icon, color: c.ink2, size: 17),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.tr(label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AgType.ui(13, c.ink, weight: 500),
+              ),
+            ),
+          ],
+        ),
       ),
     );
-    Widget line() => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-      child: SizedBox(height: 1, child: ColoredBox(color: c.hairline)),
-    );
+    final divider = Divider(height: 9, thickness: 1, color: c.hairline);
     return FrostedGlass(
       radius: Dp.rMenu,
-      padding: const EdgeInsets.symmetric(
-        vertical: AvatarMenu._pad,
-        horizontal: AvatarMenu._pad,
-      ),
-      child: ListenableBuilder(
-        listenable: Listenable.merge([
-          app.theme, app.uiScale, app.translucentWindow, app.tint, app.pulse,
-          app.reduceMotion, app.updates,
-        ]),
-        builder: (context, _) {
-          final mode = app.theme.value;
-          Widget themeRow(ThemeMode m, String label) => row(
-            30,
-            Row(
-              children: [
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(context.tr(label), style: AgType.ui(13, c.ink, weight: 500)),
-                ),
-                if (mode == m) AgIcon(AgGlyph.check, color: c.ink, size: 16),
-              ],
-            ),
-            () => Profile.theme(app, m),
-          );
-          Widget toggle(String label, BoolPref pref) => row(
-            36,
-            Row(
-              children: [
-                Expanded(
-                  child: Text(context.tr(label), style: AgType.ui(13, c.ink, weight: 500)),
-                ),
-                GlassSwitch(value: pref.value),
-              ],
-            ),
-            () => pref.set(!pref.value),
-          );
-          Widget heading(String text) => SizedBox(
-                height: 28,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 42,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  Expanded(
                     child: Text(
-                      context.tr(text),
-                      style: AgType.ui(12, c.artist, weight: 600),
+                      app.session.user?.username ?? context.tr('Account'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AgType.ui(14, c.ink, weight: 650),
                     ),
                   ),
-                ),
-              );
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              heading('Theme'),
-              themeRow(ThemeMode.system, 'System'),
-              themeRow(ThemeMode.light, 'Light'),
-              themeRow(ThemeMode.dark, 'Night'),
-              line(),
-              heading('UI scale'),
-              Container(
-                height: 30,
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: c.hover,
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: Row(
-                  children: [
-                    for (final scale in UiScale.values)
-                      Expanded(
-                        child: Semantics(
-                          selected: app.uiScale.value == scale,
-                          child: Interactive(
-                            onTap: () => app.uiScale.set(scale),
-                            builder: (context, s) {
-                              final selected = app.uiScale.value == scale;
-                              return AnimatedContainer(
-                                duration: MotionScope.duration(context, 125),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: selected || s.pressed ? c.pressed
-                                      : s.hovered ? c.hover : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(13),
-                                  border: Border.all(
-                                    color: s.focused ? c.ink : selected ? c.rim : Colors.transparent,
-                                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'v${app.updates.current.label}',
+                    style: AgType.ui(11, c.artist),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: app.theme,
+            builder: (context, _) => Container(
+              height: 32,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: c.hover,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final mode in ThemeMode.values)
+                    Expanded(
+                      child: Semantics(
+                        selected: app.theme.value == mode,
+                        child: Interactive(
+                          onTap: () => Profile.theme(app, mode),
+                          builder: (context, s) {
+                            final active = app.theme.value == mode;
+                            return AnimatedContainer(
+                              duration: duration,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: active || s.pressed
+                                    ? c.pressed
+                                    : s.hovered
+                                    ? c.hover
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: s.focused
+                                      ? c.ink
+                                      : active
+                                      ? c.rim
+                                      : Colors.transparent,
                                 ),
-                                child: Text(context.tr(scale.label), style: AgType.ui(
-                                  12, selected ? c.ink : c.ink2, weight: selected ? 600 : 400,
-                                )),
-                              );
-                            },
-                          ),
+                              ),
+                              child: Text(
+                                context.tr(themeLabels[mode.index]),
+                                style: AgType.ui(
+                                  12,
+                                  active ? c.ink : c.ink2,
+                                  weight: active ? 600 : 450,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
-                  ],
-                ),
-              ),
-              line(),
-              toggle('Transparent background', app.translucentWindow),
-              toggle('Tint from cover', app.tint),
-              toggle('Pulse to beat', app.pulse),
-              row(
-                36,
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(context.tr('Less motion'), style: AgType.ui(13, c.ink, weight: 500)),
                     ),
-                    GlassSwitch(value: app.reduceMotion.value),
-                  ],
-                ),
-                () => app.reduceMotion.set(!app.reduceMotion.value),
+                ],
               ),
-              SizedBox(
-                height: AvatarMenu._hintH,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 10, top: 2),
-                  child: Text(
-                    context.tr('Off automatically if Windows\nreduce animations is on.'),
-                    style: AgType.ui(10, c.artist).copyWith(height: 1.3),
-                  ),
-                ),
-              ),
-              line(),
-              SizedBox(
-                height: 22,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      context.tr('Version ${app.updates.current.label}'),
-                      style: AgType.ui(12, c.artist, weight: 500),
-                    ),
-                  ),
-                ),
-              ),
-              row(
-                32,
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    context.tr(app.updates.offer == null
-                        ? 'Check for updates'
-                        : 'Version ${app.updates.offer!.version.label} available…'),
-                    style: AgType.ui(13, c.ink, weight: 500),
-                  ),
-                ),
-                () => Navigator.of(context).pop('update'),
-              ),
-              line(),
-              row(
-                32,
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    context.tr('Log out…'),
-                    style: AgType.ui(13, c.ink, weight: 500),
-                  ),
-                ),
-                () => Navigator.of(context).pop('logout'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class GlassSwitch extends StatelessWidget {
-  const GlassSwitch({super.key, required this.value});
-
-  final bool value;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AgColors.of(context);
-    return AnimatedContainer(
-      duration: MotionScope.duration(context, 175),
-      curve: Curves.easeOutCubic,
-      width: Dp.switchW,
-      height: Dp.switchH,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: value ? c.switchOn : c.switchTrack,
-        borderRadius: BorderRadius.circular(Dp.switchH / 2),
-        border: Border.all(color: c.switchRim),
-      ),
-      child: AnimatedAlign(
-        duration: MotionScope.duration(context, 175),
-        curve: Curves.easeOutCubic,
-        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          width: Dp.switchH - 6,
-          height: Dp.switchH - 6,
-          decoration: BoxDecoration(
-            color: value ? c.bg : c.switchKnob,
-            shape: BoxShape.circle,
+            ),
           ),
-        ),
+          divider,
+          action('settings', Icons.settings_outlined, 'Settings'),
+          ListenableBuilder(
+            listenable: app.updates,
+            builder: (context, _) => action(
+              'update',
+              Icons.system_update_alt_rounded,
+              app.updates.offer == null
+                  ? 'Check for updates'
+                  : 'Version ${app.updates.offer!.version.label} available…',
+            ),
+          ),
+          divider,
+          action('logout', Icons.logout_rounded, 'Log out…'),
+        ],
       ),
     );
   }

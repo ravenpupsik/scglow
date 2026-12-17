@@ -61,7 +61,7 @@ class PlayerGlassPainter extends CustomPainter {
                   Colors.transparent,
                 ],
               ).createShader(
-                Rect.fromCircle(center: Offset(width / 2, height - 47), radius: 108),
+                Rect.fromCircle(center: playCenter, radius: 108),
               ),
       );
     }

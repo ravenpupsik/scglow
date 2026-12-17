@@ -15,6 +15,8 @@ import 'motion.dart';
 import 'theme/tokens.dart';
 import 'strings.dart';
 
+const themeLabels = ['System', 'Light', 'Night'];
+
 class SettingsButton extends StatelessWidget {
   const SettingsButton({super.key});
   @override
@@ -481,7 +483,7 @@ class _SettingsState extends State<SettingsCenter> {
     add(
       0,
       'Theme',
-      choices(['System', 'Light', 'Night'], app.theme.value.index, (i) {
+      choices(themeLabels, app.theme.value.index, (i) {
         Profile.theme(app, ThemeMode.values[i]);
       }),
     );

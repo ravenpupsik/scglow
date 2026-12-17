@@ -116,6 +116,7 @@ void _expectInSync(WidgetTester tester, pv.Harness h, String step) {
 
 void main() {
   setUpAll(() async {
+    Directory(pv.out).createSync(recursive: true);
     for (final f in Directory('test/previews/covers').listSync().whereType<File>()) {
       pv.covers[f.uri.pathSegments.last.split('.').first] = f.readAsBytesSync();
     }
@@ -306,6 +307,41 @@ void main() {
     expect(h.services.focus.isOn, isTrue);
   });
 
+  testWidgets('long lyrics build a small viewport and follow distant seeks both ways', (tester) async {
+    const sample = [
+      'Another train is leaving',
+      'Against the morning sky',
+      'A window full of colours',
+      'And a streetlight passing by',
+      'All the city lights are fading',
+      'As we cross the river bend',
+      'Take me where the music goes',
+      'And let the night begin again',
+    ];
+    final repository = LyricsRepository(MockClient((request) async {
+      final query = request.url.queryParameters;
+      final lines = [for (var i=0;i<1000;i++)
+        '[${(i~/60).toString().padLeft(2,'0')}:${(i%60).toString().padLeft(2,'0')}.00]${i<8?sample[i]:'Line $i'}'];
+      return http.Response(jsonEncode({
+        'trackName':query['track_name'], 'artistName':query['artist_name'],
+        'duration':int.parse(query['duration']!), 'syncedLyrics':lines.join('\n'),
+      }),200);
+    }));
+    final h=await pv.boot(tester,ThemeMode.dark,lyricsRepository:repository);
+    await tester.runAsync(()=>h.playHarbor(atSec:3));
+    await pv.settle(tester);
+    await tester.tap(byLabel('Show lyrics'));
+    await pv.settle(tester);
+    await pv.shoot(tester,h,'lyrics',prefix:'ui_');
+    final viewport=find.byType(FocusLyrics);
+    expect(find.descendant(of:viewport,matching:find.byType(Text)).evaluate().length,lessThan(50));
+    for(final seconds in [580,24]){
+      h.services.player.position.value=Duration(seconds:seconds);
+      await pv.settle(tester);
+      expect(find.text('Line $seconds').hitTestable(),findsOneWidget);
+    }
+  });
+
   testWidgets('Focus lyrics highlight and seek, then follow plain and missing tracks', (tester) async {
     final repository = LyricsRepository(MockClient((request) async {
       final query = request.url.queryParameters;
@@ -335,7 +371,8 @@ void main() {
     await pv.settle(tester);
     expect(h.services.focus.isOn, isTrue);
     expect(find.byType(FocusLyrics), findsOneWidget);
-    expect(find.text('Lyrics'), findsNothing);
+    expect(find.text('Lyrics'), findsOneWidget);
+    expect(find.text('Synced'), findsOneWidget);
     expect(byLabel('Close lyrics'), findsNothing);
     expect(tester.getCenter(_sharp).dx, lessThan(960));
     expect(find.byType(FocusSide), findsNothing);
@@ -376,6 +413,7 @@ void main() {
     play(2);
     await pv.settle(tester);
     expect(find.text('Static lyrics'), findsOneWidget);
+    expect(find.text('Plain text'), findsOneWidget);
     play(5);
     await pv.settle(tester);
     expect(find.byType(FocusLyrics), findsNothing);
@@ -432,7 +470,7 @@ void main() {
     const size = Size(1920, 1032);
     final empty = FocusLayout.of(size, panelT: 0);
     expect(empty.side, closeTo(495.36, 0.01));
-    expect(empty.capWidth, 704);
+    expect(empty.capWidth, Dp.column);
     expect(empty.cover.center.dx, closeTo(960, 0.5));
     expect(empty.capsule.top - empty.cover.bottom, 56);
     expect(empty.cover.top, closeTo(size.height - empty.capsule.bottom, 0.5));
@@ -445,12 +483,12 @@ void main() {
     expect(queue.capsule.center.dx, closeTo(554, 0.5));
     expect(FocusGeo.panelWidth(1400), 756);
     expect(FocusGeo.panelWidth(1399), 420);
-    expect(FocusGeo.capsuleWidth(800), 704);
+    expect(FocusGeo.capsuleWidth(800), 768);
     expect(FocusGeo.capsuleWidth(700), 668);
     expect(FocusGeo.capsuleWidth(560), 560);
   });
 
-  testWidgets('cover size, 56 dp gap, group centred; capsule 704 or 560', (tester) async {
+  testWidgets('cover size, 56 dp gap, responsive player centred', (tester) async {
     expect(FocusGeo.side(const Size(1920, 1080)), closeTo(518.4, 0.01));
     expect(FocusGeo.side(const Size(2560, 1440)), 520);
     expect(FocusGeo.side(const Size(1280, 800)), 384);

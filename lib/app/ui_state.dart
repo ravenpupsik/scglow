@@ -63,6 +63,9 @@ class TrackRoute extends AppRoute {
 }
 
 class AppNav extends ChangeNotifier {
+  AppNav({this.onSearch});
+  final ValueChanged<String>? onSearch;
+
   AppRoute route = const LikesRoute();
   Section section = Section.likes;
   final _back = <(AppRoute, Section, String)>[];
@@ -87,6 +90,9 @@ class AppNav extends ChangeNotifier {
   }
 
   void go(AppRoute r) {
+    if (r is BrowseRoute && r.page == Destination.discover) {
+      onSearch?.call(r.name);
+    }
     _forward.clear();
     _back.add(_current);
     if (_back.length > 30) _back.removeAt(0);

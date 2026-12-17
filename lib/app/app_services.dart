@@ -83,7 +83,7 @@ class AppServices {
 
   final Future<String?> Function(Track track)? waveformUrlOf;
   late final Studio studio = Studio(prefs);
-  final AppNav nav = AppNav();
+  late final AppNav nav = AppNav(onSearch: library.collection.search);
   late final startHome = BoolPref(prefs,'start_home',fallback:false);
   final TrackPanel panel = TrackPanel();
   final FocusMode focus = FocusMode();
@@ -121,8 +121,12 @@ class AppServices {
   void wire() {
     if(startHome.value) nav.reset(home:true);
     player.onStarted = (track)=>library.collection.listen(track);
-    library.collection.addListener((){
-      if(library.collection.failed) messages.show('Could not save collection');
+    library.collection.addListener(() {
+      if (library.collection.failed) {
+        messages.show(library.collection.ready
+            ? 'Could not save collection'
+            : 'Could not open collection. Local changes are paused.');
+      }
     });
     details.onResolved = (track) {
       final stored = library.remember(track);

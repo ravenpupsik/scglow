@@ -113,8 +113,7 @@ class PlayerController extends ChangeNotifier {
 
   void _noteMove(int index, _Via via) {
     final cur = queue.current;
-    final items = queue.items;
-    if (cur == null || index < 0 || index >= items.length || items[index].id == cur.id) {
+    if (cur == null || index < 0 || index >= queue.length || queue.trackAt(index).id == cur.id) {
       return;
     }
     lastMove = switch (via) {
@@ -174,7 +173,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _playIndex(int index,
-      {Duration? startAt, bool retry = false, _Via via = _Via.jump}) async {
+      {Duration? startAt, bool retry = false, bool refreshing = false, _Via via = _Via.jump}) async {
     final request = ++_request;
     if (!retry) {
       _retried = false;
@@ -226,7 +225,8 @@ class PlayerController extends ChangeNotifier {
         await _backend.setVolume(_muted ? 0 : _volume);
         if (request != _request) return;
         _loaded = true;
-        if (!retry) onStarted?.call(track);
+        // A refreshed stream continues the same listen unless we skipped a track.
+        if (guard > 0 || (!retry && !refreshing)) onStarted?.call(track);
         _setResume(null, null);
         await _controls?.setTrack(track);
         _loading = false;
@@ -240,9 +240,9 @@ class PlayerController extends ChangeNotifier {
         queue.remove(track.id);
         startAt = null;
         if (queue.isEmpty) break;
-        if (i >= queue.items.length) {
+        if (i >= queue.length) {
           if (queue.repeat == LoopMode.off) {
-            queue.jumpTo(queue.items.length - 1);
+            queue.jumpTo(queue.length - 1);
             _stopAtEnd();
             return;
           }
@@ -294,7 +294,7 @@ class PlayerController extends ChangeNotifier {
     if (since != null && since >= stalePause) {
       // Signed stream links expire; reopen at the same spot instead of resuming a dead one.
       DiagLog.write('player: paused ${since.inMinutes} min, fresh stream for ${track.id}');
-      await _playIndex(queue.index, startAt: _rawPosition);
+      await _playIndex(queue.index, startAt: _rawPosition, refreshing: true);
       return;
     }
     await _backend.play();

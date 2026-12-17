@@ -17,6 +17,8 @@ class PlayQueue {
   List<Track>? _unshuffled;
 
   List<Track> get items => List.unmodifiable(_items);
+  int get length => _items.length;
+  Track trackAt(int index) => _items[index];
   int get index => _index;
   bool get shuffle => _shuffle;
   bool get isEmpty => _items.isEmpty;

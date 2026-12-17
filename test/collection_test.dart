@@ -83,6 +83,37 @@ void main() {
       3,
     );
   });
+  testWidgets('active tab alone uses an icon, including after Back', (
+    tester,
+  ) async {
+    final h = await pv.boot(tester, ThemeMode.light);
+    await tester.runAsync(() => h.playHarbor());
+    await pv.settle(tester);
+    await tester.tap(find.byType(AvatarButton));
+    await pv.settle(tester);
+    await pv.shoot(tester, h, 'account', prefix: 'ui_');
+    await tester.tapAt(const Offset(10, 200));
+    await pv.settle(tester);
+    final tabs = find.byType(NavTabs);
+    Finder inside(Finder f) => find.descendant(of: tabs, matching: f);
+    for (final (name, icon) in [
+      ('Likes', Icons.favorite_rounded),
+      ('Home', Icons.home_rounded),
+      ('Playlists', Icons.library_music_rounded),
+      ('Queue', Icons.queue_music_rounded),
+    ]) {
+      if (name != 'Likes') {
+        await tester.tap(inside(find.text(name)));
+        await pv.settle(tester);
+      }
+      expect(inside(find.byIcon(icon)), findsOneWidget);
+      expect(inside(find.text(name)), findsNothing);
+      expect(inside(find.byType(Text)), findsNWidgets(3));
+    }
+    h.services.nav.back();
+    await pv.settle(tester);
+    expect(inside(find.byIcon(Icons.library_music_rounded)), findsOneWidget);
+  });
   testWidgets('Home, listening history, smart mixes and local playlists', (
     tester,
   ) async {
@@ -100,7 +131,8 @@ void main() {
     shelf.pinned = true;
     col.save();
     a.studio.set('language', 2);
-    await tester.tap(find.byIcon(Icons.home_rounded));
+    await pv.settle(tester);
+    await tester.tap(find.text('Главная'));
     await pv.settle(tester);
     expect(find.text('Главная'), findsOneWidget);
     await tester.tap(
@@ -122,6 +154,11 @@ void main() {
     await pv.settle(tester);
     await pv.shoot(tester, h, 'playlist', prefix: 'v190_');
     expect(find.byType(TrackRow), findsWidgets);
+    if (!a.player.shuffle) a.player.toggleShuffle();
+    await tester.tap(find.text('Слушать всё'));
+    await pv.settle(tester);
+    expect(a.player.shuffle, isFalse);
+    expect(a.player.current?.id, shelf.ids.first);
     await tester.tap(find.byIcon(Icons.reorder));
     await pv.settle(tester);
     await tester.tap(find.byIcon(Icons.image_outlined).at(1));
@@ -168,9 +205,13 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await pv.settle(tester);
+    final col = a.library.collection;
+    expect(col.queries, ['low']);
+    col.clearHistory();
     expect(find.text('Artists'), findsOneWidget);
     await tester.tap(find.text('Artists'));
     await pv.settle(tester);
+    expect(col.queries, isEmpty);
     await tester.tap(find.text('Low Antenna'));
     await pv.settle(tester);
     expect(find.byType(TrackRow), findsNWidgets(2));
@@ -179,6 +220,7 @@ void main() {
     await pv.settle(tester);
     expect((a.nav.route as BrowseRoute).category, 'users');
     expect(find.text('Low Antenna'), findsOneWidget);
+    expect(col.queries, isEmpty);
     a.nav.go(const BrowseRoute(Destination.home));
     await pv.settle(tester);
     await pv.shoot(tester, h, 'compact', prefix: 'v190_');

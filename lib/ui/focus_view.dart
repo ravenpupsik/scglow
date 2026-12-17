@@ -7,6 +7,7 @@ import '../app/app_services.dart';
 import '../core/models.dart';
 import '../player/player_controller.dart';
 import 'cover_scene.dart';
+import 'motion.dart';
 import 'theme/tokens.dart';
 import 'track_panel.dart';
 import 'widgets/art_image.dart';
@@ -397,12 +398,11 @@ class _FocusCoverState extends State<FocusCover> with SingleTickerProviderStateM
 
   void _sync({bool building = false}) {
     final q = widget.player.queue;
-    final items = q.items;
     final cur = _specOf(widget.player.current);
     final pi = q.previousIndex();
     final ni = q.nextIndex();
-    final prev = cur == null || pi == null ? null : _specOf(items[pi]);
-    final next = cur == null || ni == null ? null : _specOf(items[ni]);
+    final prev = cur == null || pi == null ? null : _specOf(q.trackAt(pi));
+    final next = cur == null || ni == null ? null : _specOf(q.trackAt(ni));
     final key = '${prev?.key}/${cur?.key}/${next?.key}';
     if (key == _wantKey) return;
     _wantKey = key;
@@ -484,7 +484,7 @@ class _FocusCoverState extends State<FocusCover> with SingleTickerProviderStateM
       TrackMove.backward => -1,
       TrackMove.fade => 0,
     };
-    _ctl.duration = _reduced ? FocusGeo.reduced : FocusGeo.swap;
+    _ctl.duration = _reduced ? FocusGeo.reduced : FocusGeo.swap * (_app?.studio.timeFactor ?? 1);
     _ctl.forward(from: 0);
   }
 
@@ -645,7 +645,7 @@ class _CardArt extends StatelessWidget {
           filterQuality: FilterQuality.medium,
           frameBuilder: (context, child, frame, sync) => AnimatedOpacity(
             opacity: sync || frame != null ? 1 : 0,
-            duration: const Duration(milliseconds: 250),
+            duration: MotionScope.duration(context, 250),
             child: child,
           ),
           errorBuilder: (context, _, _) => ArtPlaceholder(size: side, radius: 0),
@@ -765,7 +765,7 @@ class FocusSide extends StatelessWidget {
       builder: (context, _) {
         final q = player.queue;
         final i = previous ? q.previousIndex() : q.nextIndex();
-        if (i == null || i >= q.items.length) return const SizedBox.shrink();
+        if (i == null || i >= q.length) return const SizedBox.shrink();
         return MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(

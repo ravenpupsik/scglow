@@ -138,7 +138,7 @@ class _TrackScreenState extends State<TrackScreen> {
       controller.jumpTo(target);
     } else {
       controller.animateTo(target,
-          duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+          duration: MotionScope.duration(context, 260), curve: Curves.easeOutCubic);
     }
   }
 

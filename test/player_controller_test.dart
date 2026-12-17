@@ -257,6 +257,8 @@ void main() {
       clock: () => now,
       resolveStream: (t, {bool preferProgressive = false}) async => ResolvedStream(url: 'u${t.id}', isPreview: false),
     );
+    final starts = <int>[];
+    player.onStarted = (t) => starts.add(t.id);
     await player.playTracks([track(1, ms: 200000)], start: 0);
     backend.emitPosition(const Duration(seconds: 30));
     await pump();
@@ -276,6 +278,9 @@ void main() {
     await pump();
     expect(backend.opened, ['u1', 'u1']);
     expect(backend.starts.last, const Duration(seconds: 30));
+    expect(starts, [1]);
+    await player.playAt(0);
+    expect(starts, [1, 1]);
   });
 
   test('mute zeroes volume and restores it', () async {
