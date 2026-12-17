@@ -4,18 +4,21 @@ class ScUser {
     required this.username,
     this.avatarUrl,
     this.likesCount,
+    this.permalinkUrl,
   });
 
   final int id;
   final String username;
   final String? avatarUrl;
   final int? likesCount;
+  final String? permalinkUrl;
 
   factory ScUser.fromJson(Map<String, dynamic> json) => ScUser(
         id: json['id'] as int,
         username: (json['username'] as String?) ?? '',
         avatarUrl: json['avatar_url'] as String?,
         likesCount: json['likes_count'] as int?,
+        permalinkUrl: json['permalink_url'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -23,6 +26,7 @@ class ScUser {
         'username': username,
         if (avatarUrl != null) 'avatar_url': avatarUrl,
         if (likesCount != null) 'likes_count': likesCount,
+        if (permalinkUrl != null) 'permalink_url': permalinkUrl,
       };
 }
 

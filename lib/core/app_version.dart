@@ -2,7 +2,7 @@ class AppVersion implements Comparable<AppVersion> {
   const AppVersion(this.major, this.minor, this.patch, [this.build = 0]);
 
   // Keep in lockstep with pubspec.yaml when bumping the version.
-  static const current = AppVersion(1, 8, 1, 47);
+  static const current = AppVersion(1, 9, 0, 48);
 
   final int major;
   final int minor;

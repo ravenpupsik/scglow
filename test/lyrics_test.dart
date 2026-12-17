@@ -124,8 +124,9 @@ void main() {
       final controller = LyricsController(
         LyricsRepository(
           MockClient((request) async {
-            if (request.url.queryParameters['track_name'] == 'Old')
+            if (request.url.queryParameters['track_name'] == 'Old') {
               return pending.future;
+            }
             return http.Response('', 404);
           }),
         ),

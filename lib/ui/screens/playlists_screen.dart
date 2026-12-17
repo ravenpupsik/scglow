@@ -1,4 +1,5 @@
 import '../strings.dart';
+import '../organize.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -87,10 +88,13 @@ class PlaylistsScreen extends StatelessWidget {
             PageHeader(
               title: 'Playlists',
               count: n > 0 ? '$n' : null,
-              trailing: RefreshButton(
+              trailing: Row(mainAxisSize:MainAxisSize.min,children:[
+                GlassChip(label:'My playlists',onTap:()=>app.nav.go(const BrowseRoute(Destination.local))),
+                actionIcon(context,Icons.add_rounded,'New playlist',()=>createLocal(context)),
+                RefreshButton(
                 refreshing: lib.refreshing,
                 onTap: () => refreshWithFeedback(app),
-              ),
+              )]),
             ),
             Expanded(child: FocusChrome(layer: FocusChromeLayer.list, child: body)),
           ],
@@ -261,6 +265,9 @@ class PlaylistScreen extends StatefulWidget {
 }
 
 class _PlaylistScreenState extends State<PlaylistScreen> {
+  final selection=ValueNotifier(false);
+  @override
+  void dispose(){selection.dispose();super.dispose();}
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -271,7 +278,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return ListenableBuilder(
-      listenable: app.library,
+      listenable: Listenable.merge([app.library,app.library.collection]),
       builder: (context, _) {
         final pl = app.library.playlistById(widget.playlistId);
         if (pl == null) {
@@ -281,6 +288,8 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
         final tracks = app.library.playlistTracks(pl.id);
         final list = tracks ?? const <Track>[];
         final has = list.isNotEmpty;
+        final col=app.library.collection;
+        final pinned=col.pins.contains(pl.id);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -291,6 +300,12 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  actionIcon(context,pinned?Icons.push_pin:Icons.push_pin_outlined,pinned?'Unpin':'Pin',(){
+                    if(!col.pins.add(pl.id))col.pins.remove(pl.id);
+                    col.save();
+                  },active:pinned),
+                  if(has)actionIcon(context,Icons.library_add_outlined,'Add to playlist',()=>addToShelf(context,list,initial:pl.title)),
+                  if(has)actionIcon(context,Icons.checklist_rounded,'Select tracks',()=>selection.value=true),
                   RefreshButton(
                     refreshing: app.library.refreshing,
                     onTap: () => refreshWithFeedback(app),
@@ -320,7 +335,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                       ? const EmptyMessage(
                           title: 'Empty playlist',
                           body: 'There are no tracks in this playlist.')
-                      : TrackListView(tracks: tracks),
+                      : TrackListView(tracks: tracks,selection:selection),
               ),
             ),
           ],

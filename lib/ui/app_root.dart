@@ -8,6 +8,7 @@ import '../app/session_controller.dart';
 import '../app/ui_state.dart';
 import 'motion.dart';
 import 'screens/likes_screen.dart';
+import 'screens/discovery.dart';
 import 'screens/login_screen.dart';
 import 'screens/playlists_screen.dart';
 import 'screens/queue_screen.dart';
@@ -115,6 +116,7 @@ Widget contentFor(AppNav nav) {
   final q = nav.query.value;
   if (q.trim().isNotEmpty) return LikesScreen(query: q);
   return switch (nav.route) {
+    BrowseRoute r => Discovery(key:ObjectKey(r),route:r),
     LikesRoute() => const LikesScreen(),
     PlaylistsRoute() => const PlaylistsScreen(),
     PlaylistRoute(:final playlistId) =>

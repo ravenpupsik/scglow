@@ -84,6 +84,7 @@ class AppServices {
   final Future<String?> Function(Track track)? waveformUrlOf;
   late final Studio studio = Studio(prefs);
   final AppNav nav = AppNav();
+  late final startHome = BoolPref(prefs,'start_home',fallback:false);
   final TrackPanel panel = TrackPanel();
   final FocusMode focus = FocusMode();
   final LyricsController lyrics;
@@ -108,8 +109,9 @@ class AppServices {
 
   Future<void> logout() async {
     await player.stop();
+    messages.dismiss();
     library.reset(clearCache: true);
-    nav.reset();
+    nav.reset(home:startHome.value);
     panel.close();
     focus.exit();
     await onLogout?.call();
@@ -117,6 +119,11 @@ class AppServices {
   }
 
   void wire() {
+    if(startHome.value) nav.reset(home:true);
+    player.onStarted = (track)=>library.collection.listen(track);
+    library.collection.addListener((){
+      if(library.collection.failed) messages.show('Could not save collection');
+    });
     details.onResolved = (track) {
       final stored = library.remember(track);
       player.adopt(stored);
@@ -148,8 +155,13 @@ class AppServices {
     session.addListener(() {
       final state = session.state;
       final uid = session.user?.id;
-      if (state == SessionState.ready && uid != null && uid != lastUser) {
-        if (library.userId != null && library.userId != uid) library.reset();
+      if (state == SessionState.ready && uid != null &&
+          (uid != lastUser || library.userId != uid)) {
+        if (library.userId != null && library.userId != uid) {
+          messages.dismiss();
+          nav.reset(home:startHome.value);
+          library.reset();
+        }
         lastUser = uid;
         library.open(uid);
       }
@@ -157,7 +169,10 @@ class AppServices {
           lastState != SessionState.ready &&
           uid == null) {
         library.openCached().then((id) {
-          if (id == null) library.markOffline();
+          if (id == null && library.userId == null &&
+              session.state == SessionState.ready && session.user == null) {
+            library.markOffline();
+          }
         });
       }
       lastState = state;
@@ -219,6 +234,7 @@ class AppServices {
       if (!window.active.value) unawaited(player.save());
     });
     window.beforeQuit = () async {
+      await library.collection.saved;
       await player.save();
       await player.pause();
       await player.shutdown();

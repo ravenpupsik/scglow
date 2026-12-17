@@ -6,7 +6,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/models.dart';
 import 'search_index.dart';
 
-enum Section { likes, playlists, queue }
+enum Section { likes, playlists, queue, home }
+
+enum Destination {
+  home,
+  history,
+  artist,
+  discover,
+  mixes,
+  local,
+  shelf,
+  remote,
+  picks,
+}
+
+class BrowseRoute extends AppRoute {
+  const BrowseRoute(
+    this.page, {
+    this.name = '',
+    this.id = 0,
+    this.url,
+    this.art,
+    this.category = 'tracks',
+  });
+  final Destination page;
+  final String category;
+  final String name;
+  final int id;
+  final String? url, art;
+}
 
 sealed class AppRoute {
   const AppRoute();
@@ -37,11 +65,26 @@ class TrackRoute extends AppRoute {
 class AppNav extends ChangeNotifier {
   AppRoute route = const LikesRoute();
   Section section = Section.likes;
-  final _back = <(AppRoute,Section,String)>[];
-  final _forward = <(AppRoute,Section,String)>[];
-  (AppRoute,Section,String) get _current => (route,section,query.value);
+  final _back = <(AppRoute, Section, String)>[];
+  final _forward = <(AppRoute, Section, String)>[];
+  (AppRoute, Section, String) get _current => (route, section, query.value);
 
   final ValueNotifier<String> query = ValueNotifier('');
+
+  void searchCategory(String category) {
+    final current = route;
+    if (current is! BrowseRoute ||
+        current.page != Destination.discover ||
+        category == current.category) {
+      return;
+    }
+    route = BrowseRoute(
+      Destination.discover,
+      name: current.name,
+      category: category,
+    );
+    notifyListeners();
+  }
 
   void go(AppRoute r) {
     _forward.clear();
@@ -53,6 +96,12 @@ class AppNav extends ChangeNotifier {
       PlaylistsRoute() || PlaylistRoute() => Section.playlists,
       QueueRoute() => Section.queue,
       TrackRoute() => section,
+      BrowseRoute(:final page) => switch (page) {
+        Destination.local ||
+        Destination.shelf ||
+        Destination.remote => Section.playlists,
+        _ => Section.home,
+      },
     };
     if (query.value.isNotEmpty) query.value = '';
     notifyListeners();
@@ -80,11 +129,11 @@ class AppNav extends ChangeNotifier {
     return true;
   }
 
-  void reset() {
+  void reset({bool home = false}) {
     _back.clear();
     _forward.clear();
-    route = const LikesRoute();
-    section = Section.likes;
+    route = home ? const BrowseRoute(Destination.home) : const LikesRoute();
+    section = home ? Section.home : Section.likes;
     query.value = '';
     notifyListeners();
   }
@@ -155,12 +204,18 @@ class Messages extends ChangeNotifier {
   SnackMessage? current;
   Timer? _timer;
 
-  void show(String text,
-      {String? action, VoidCallback? onAction, Duration? duration}) {
+  void show(
+    String text, {
+    String? action,
+    VoidCallback? onAction,
+    Duration? duration,
+  }) {
     current = SnackMessage(text, action: action, onAction: onAction);
     _timer?.cancel();
     _timer = Timer(
-        duration ?? Duration(seconds: action != null ? 6 : 4), dismiss);
+      duration ?? Duration(seconds: action != null ? 6 : 4),
+      dismiss,
+    );
     notifyListeners();
   }
 
@@ -186,7 +241,9 @@ class UiScaleController extends ValueNotifier<UiScale> {
   final SharedPreferences? _prefs;
 
   UiScaleController(this._prefs)
-      : super(UiScale.values.asNameMap()[_prefs?.getString(key)] ?? UiScale.medium);
+    : super(
+        UiScale.values.asNameMap()[_prefs?.getString(key)] ?? UiScale.medium,
+      );
 
   void set(UiScale scale) {
     if (scale == value) return;
@@ -218,23 +275,25 @@ class ThemeController extends ValueNotifier<ThemeMode> {
   }
 
   void cycle() => set(switch (value) {
-        ThemeMode.system => ThemeMode.light,
-        ThemeMode.light => ThemeMode.dark,
-        ThemeMode.dark => ThemeMode.system,
-      });
+    ThemeMode.system => ThemeMode.light,
+    ThemeMode.light => ThemeMode.dark,
+    ThemeMode.dark => ThemeMode.system,
+  });
 
   String get label => switch (value) {
-        ThemeMode.system => 'System',
-        ThemeMode.light => 'Light',
-        ThemeMode.dark => 'Night',
-      };
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Night',
+  };
 }
 
 class SortPrefs {
   static const key = 'likes_sort';
 
   static LikesSort read(SharedPreferences? prefs) =>
-      LikesSort.values.where((s) => s.name == prefs?.getString(key)).firstOrNull ??
+      LikesSort.values
+          .where((s) => s.name == prefs?.getString(key))
+          .firstOrNull ??
       LikesSort.dateLiked;
 
   static void write(SharedPreferences? prefs, LikesSort s) =>
@@ -243,7 +302,7 @@ class SortPrefs {
 
 class BoolPref extends ValueNotifier<bool> {
   BoolPref(this._prefs, this.prefKey, {bool fallback = true})
-      : super(_prefs?.getBool(prefKey) ?? fallback);
+    : super(_prefs?.getBool(prefKey) ?? fallback);
 
   final String prefKey;
   final SharedPreferences? _prefs;
@@ -290,6 +349,7 @@ class ReduceMotion extends ChangeNotifier {
     _prefs?.remove(key);
     notifyListeners();
   }
+
   bool? get overrideValue => _override;
 
   void applySystem(bool on) {

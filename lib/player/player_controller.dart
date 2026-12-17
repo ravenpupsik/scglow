@@ -141,6 +141,7 @@ class PlayerController extends ChangeNotifier {
   }
   bool get playing => _playing;
   bool get loading => _loading;
+  void Function(Track)? onStarted;
   bool get isPreview => _isPreview;
   double get volume => _volume;
   bool get muted => _muted;
@@ -223,7 +224,9 @@ class PlayerController extends ChangeNotifier {
           position.value = Duration.zero;
         }
         await _backend.setVolume(_muted ? 0 : _volume);
+        if (request != _request) return;
         _loaded = true;
+        if (!retry) onStarted?.call(track);
         _setResume(null, null);
         await _controls?.setTrack(track);
         _loading = false;
@@ -391,10 +394,13 @@ class PlayerController extends ChangeNotifier {
     return true;
   }
 
-  bool addToQueue(Track t) {
-    if (!_playable(t)) return false;
+  bool addToQueue(Track t) => addManyToQueue([t]);
+
+  bool addManyToQueue(Iterable<Track> tracks) {
+    final playable = tracks.where(_playable).toList();
+    if (playable.isEmpty) return false;
     final wasEmpty = queue.isEmpty;
-    queue.add(t);
+    queue.addAll(playable);
     _saveSoon();
     notifyListeners();
     if (wasEmpty) _playIndex(0);

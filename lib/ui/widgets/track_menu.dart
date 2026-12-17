@@ -1,4 +1,5 @@
 import '../strings.dart';
+import '../organize.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -132,7 +133,7 @@ class _TrackMenuRowState extends State<TrackMenuRow> {
   }
 }
 
-enum _Action { next, queue, like, details, soundCloud, copy }
+enum _Action { next, queue, like, details, soundCloud, copy, save, artist }
 
 Future<void> _showTrackMenu(
   BuildContext context,
@@ -182,6 +183,12 @@ Future<void> _showTrackMenu(
     items: [menu],
   ).whenComplete(onClose);
   switch (choice) {
+    case _Action.save:
+      if(context.mounted)await addToShelf(context,[track]);
+    case _Action.artist:
+      app.focus.exit();
+      app.panel.close();
+      app.nav.go(BrowseRoute(Destination.artist,name:track.artistName,url:track.uploaderUrl));
     case _Action.next:
       app.player.playNext(track);
     case _Action.queue:
@@ -220,7 +227,7 @@ class _TrackMenu extends PopupMenuEntry<_Action> {
   static const width = 240.0;
 
   @override
-  double get height => 69 + (hasLink ? 6 : 4) * 34;
+  double get height => 69 + (hasLink ? 8 : 6) * 34;
 
   @override
   bool represents(_Action? value) => false;
@@ -367,6 +374,8 @@ class _TrackMenuState extends State<_TrackMenu> {
                     'Open track page',
                     Icons.article_outlined,
                   ),
+                  item(_Action.save,'Add to playlist',Icons.library_add_outlined),
+                  item(_Action.artist,'View artist',Icons.person_outline),
                   if (widget.hasLink) ...[
                     item(
                       _Action.soundCloud,

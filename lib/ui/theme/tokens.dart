@@ -379,7 +379,7 @@ abstract final class Dp {
   static const searchW = 230.0;
   static const searchH = 34.0;
   static const avatar = 28.0;
-  static const tabsW = 250.0;
+  static const tabsW = 288.0;
   static const tabsH = 36.0;
   static const chipH = 28.0;
   static const winBtn = 46.0;

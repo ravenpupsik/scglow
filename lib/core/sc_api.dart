@@ -43,6 +43,43 @@ class ScApi {
     return _parse(() => ScUser.fromJson(json as Map<String, dynamic>));
   }
 
+  Future<List<Object>> discover(String query, String kind,{int offset=0}) async {
+    final link=Uri.tryParse(query);
+    if(link!=null && link.scheme=='https' && {'soundcloud.com','www.soundcloud.com','m.soundcloud.com'}.contains(link.host)){
+      final json=await _getJson(Uri.parse('$_base/resolve').replace(queryParameters:{'url':query}));
+      return _parse((){
+        final item=json as Map<String,dynamic>;
+        return [switch(item['kind']){
+          'user'=>ScUser.fromJson(item),
+          'playlist'=>Playlist.fromJson(item),
+          'track'=>Track.fromJson(item),
+          _=>throw const ScChanged('unknown link'),
+        }];
+      });
+    }
+    if(!const {'tracks','users','playlists'}.contains(kind))throw ArgumentError.value(kind);
+    final json=await _getJson(Uri.parse('$_base/search/$kind').replace(queryParameters:{
+      'q':query,'limit':'40','offset':'$offset',
+    }));
+    return _parse(()=>[for(final m in ((json as Map)['collection'] as List).whereType<Map<String,dynamic>>())
+      switch(kind){
+        'users'=>ScUser.fromJson(m),
+        'playlists'=>Playlist.fromJson(m),
+        _=>Track.fromJson(m),
+      }]);
+  }
+
+  Future<List<Track>> artistTracks(int id,String? url,{int offset=0})async{
+    if(id==0){
+      if(url==null || Uri.tryParse(url)?.host!='soundcloud.com')return [];
+      final json=await _getJson(Uri.parse('$_base/resolve').replace(queryParameters:{'url':url}));
+      if(json is! Map || json['kind']!='user' || json['id'] is! int)return [];
+      id=json['id'];
+    }
+    final data=await _getJson(Uri.parse('$_base/users/$id/tracks').replace(queryParameters:{'limit':'40','offset':'$offset'}));
+    return _parse(()=>[for(final m in ((data as Map)['collection'] as List).whereType<Map<String,dynamic>>())Track.fromJson(m)]);
+  }
+
   Future<LikesPage> trackLikes(int userId,
       {String? nextHref, int limit = 100}) async {
     final uri = nextHref != null

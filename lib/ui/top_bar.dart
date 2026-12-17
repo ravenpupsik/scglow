@@ -56,7 +56,7 @@ class TopBar extends StatelessWidget {
           return Stack(
             children: [
               const Positioned.fill(child: DragZone()),
-              if (w >= 765) const Positioned(
+              if (w >= 790) const Positioned(
                 left: 20,
                 top: 0,
                 bottom: 0,
@@ -164,15 +164,17 @@ class NavTabs extends StatelessWidget {
           Section.likes => 0,
           Section.playlists => 1,
           Section.queue => 2,
+          Section.home => 3,
         };
-        const restW = (Dp.tabsW - 2 * _inset - _selW) / 2;
-        final widths = [for (var i = 0; i < 3; i++) i == sel ? _selW : restW];
+        const restW = (Dp.tabsW - 38 - 2 * _inset - _selW) / 2;
+        final widths = [for (var i = 0; i < 3; i++) sel==3 ? (Dp.tabsW-38-2*_inset)/3 : i == sel ? _selW : restW,38.0];
         double leftOf(int i) =>
-            _inset + widths.take(i).fold<double>(0, (a, b) => a + b);
+            i==3 ? _inset : _inset + 38 + widths.take(i).fold<double>(0, (a, b) => a + b);
         final routes = [
           () => app.nav.go(const LikesRoute()),
           () => app.nav.go(const PlaylistsRoute()),
           () => app.nav.go(const QueueRoute()),
+          () => app.nav.go(const BrowseRoute(Destination.home)),
         ];
         return Container(
           width: Dp.tabsW,
@@ -205,7 +207,7 @@ class NavTabs extends StatelessWidget {
                   ),
                 ),
               ),
-              for (var i = 0; i < 3; i++)
+              for (var i = 0; i < 4; i++)
                 AnimatedPositioned(
                   duration: MotionScope.duration(context, 215),
                   curve: Curves.easeOutCubic,
@@ -219,7 +221,7 @@ class NavTabs extends StatelessWidget {
                       show: s.focused,
                       radius: Dp.tabsH / 2,
                       child: Center(
-                        child: Text(
+                        child: i==3 ? Icon(Icons.home_rounded,size:19,color:sel==3?c.ink:c.ink2,semanticLabel:context.tr('Home')) : Text(
                           context.tr(_labels[i]),
                           style: i == sel
                               ? AgType.ui(13, c.ink, weight: 600)
@@ -317,6 +319,11 @@ class _SearchFieldState extends State<SearchField> {
                       controller: _controller,
                       focusNode: _focus,
                       onChanged: (v) => _nav?.query.value = v,
+                      onSubmitted: (v) {
+                        if(v.trim().isEmpty)return;
+                        _focus.unfocus();
+                        _nav?.go(BrowseRoute(Destination.discover,name:v.trim()));
+                      },
                       cursorHeight: 14,
                       cursorWidth: 1.2,
                       style: AgType.ui(13, c.ink, weight: 500),

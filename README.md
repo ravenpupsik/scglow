@@ -13,6 +13,12 @@ A personal desktop SoundCloud client for Windows, built with Flutter.
 
 ## Features
 
+- Home brings together the current track, pinned playlists, recently played music, artists and recommendations. Likes remains the default start page. Turn on **Start on Home** in Settings to change it.
+- Press Ctrl+F to search your library as you type. Press Enter to search SoundCloud for tracks, artists or playlists, or paste a public SoundCloud link. Click an artist name to open their tracks.
+- Create and organise local playlists in **My playlists**. Pin favourites, group playlists in folders or save tracks from a SoundCloud playlist. Open **Reorder tracks** to drag tracks into place and pick a track's artwork for the playlist cover. Edits stay on this computer and leave the SoundCloud originals intact.
+- Use Ctrl+click to select individual tracks or Shift+click to select a range, then add the selection to a playlist or the queue. Smart mixes update from likes and listening history.
+- History stores up to 1,000 plays and 10 recent search terms locally per account. Pause recording or clear both from **Home → History**.
+
 - Settings (gear or Ctrl+,) includes English and Russian, a live appearance preview, eight presets, HEX accent and background colors, glass, motion and accessibility options. Changes save automatically. Undo changes restores the state from when Settings opened.
 - Profiles saves a personal preset locally. Export JSON writes a dated file in Documents. To import, copy its text and choose Paste JSON. Profiles contain interface preferences only.
 - Alt+Left and Alt+Right or the mouse navigation buttons restore the previous or next page, including the active section and search.

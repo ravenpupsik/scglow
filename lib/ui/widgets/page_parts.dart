@@ -1,4 +1,6 @@
 import '../strings.dart';
+import 'package:flutter/services.dart';
+import '../organize.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -221,9 +223,13 @@ class TrackListView extends StatefulWidget {
     this.controller,
     this.skeletonOpacity,
     this.libraryStyle = false,
+    this.onRemove,
+    this.selection,
   });
 
   final List<Track> tracks;
+  final void Function(Set<int>)? onRemove;
+  final ValueNotifier<bool>? selection;
   final int skeletons;
   final ScrollController? controller;
   final double? skeletonOpacity;
@@ -234,6 +240,33 @@ class TrackListView extends StatefulWidget {
 }
 
 class _TrackListViewState extends State<TrackListView> {
+  final selected=<int>{};
+  int? anchor;
+  bool get selecting=>selected.isNotEmpty||widget.selection?.value==true;
+  void finish(){
+    if(!mounted)return;
+    setState((){selected.clear();anchor=null;});
+    widget.selection?.value=false;
+  }
+  void choose(int i){
+    final tracks=widget.tracks;
+    setState((){
+      final from=tracks.indexWhere((t)=>t.id==anchor);
+      if(HardwareKeyboard.instance.isShiftPressed && from>=0){
+        for(var j=from<i?from:i;j<=(from>i?from:i);j++){selected.add(tracks[j].id);}
+      }else{
+        anchor=tracks[i].id;
+        if(!selected.add(anchor!))selected.remove(anchor);
+      }
+    });
+  }
+  @override
+  void didUpdateWidget(TrackListView old){
+    super.didUpdateWidget(old);
+    if(selected.isNotEmpty && widget.tracks!=old.tracks){
+      selected.retainAll(widget.tracks.map((t)=>t.id).toSet());
+    }
+  }
   ScrollController? _own;
 
   ScrollController get _scroll =>
@@ -261,6 +294,35 @@ class _TrackListViewState extends State<TrackListView> {
 
   @override
   Widget build(BuildContext context) {
+    if(widget.selection==null)return withSelection(context);
+    return ListenableBuilder(listenable:widget.selection!,builder:(context,_)=>withSelection(context));
+  }
+  Widget withSelection(BuildContext context){
+    final app=AppScope.of(context);
+    final list=_list(context);
+    if(widget.selection == null && !selecting)return list;
+    final chosen=selecting ? widget.tracks.where((t)=>selected.contains(t.id)).toList() : <Track>[];
+    return Column(children:[
+      if(selecting) Padding(padding:const EdgeInsets.symmetric(horizontal:Dp.hPad,vertical:4),child:Row(children:[
+        actionIcon(context,Icons.close,'Cancel',finish),
+        Text('${chosen.length} / ${widget.tracks.length}',style:AgType.ui(13,AgColors.of(context).ink)),
+        const Spacer(),
+        actionIcon(context,Icons.select_all,'Select all',()=>setState(()=>selected.addAll(widget.tracks.map((t)=>t.id)))),
+        actionIcon(context,Icons.playlist_add,'Add to queue',chosen.isEmpty?null:(){
+          if (!app.player.addManyToQueue(chosen)) {
+            app.messages.show('Nothing playable here');
+          }
+          finish();
+        }),
+        actionIcon(context,Icons.library_add_outlined,'Add to playlist',chosen.isEmpty?null:()async{await addToShelf(context,chosen);finish();}),
+        if(widget.onRemove!=null)actionIcon(context,Icons.remove_circle_outline,'Remove from playlist',chosen.isEmpty?null:(){
+          widget.onRemove!({...selected});finish();
+        }),
+      ])),
+      Expanded(child:list),
+    ]);
+  }
+  Widget _list(BuildContext context) {
     final app = AppScope.of(context);
     final tracks = widget.tracks;
     final skeletons = widget.skeletons;
@@ -295,6 +357,8 @@ class _TrackListViewState extends State<TrackListView> {
                   final un = app.library.unavailableOf(t);
                   return TrackRow(
                     key: ValueKey(t.id),
+                    selected:selected.contains(t.id),
+                    selecting:selecting,
                     track: t,
                     playing: t.id == playingId,
                     liked: app.library.isLiked(t),
@@ -304,6 +368,7 @@ class _TrackListViewState extends State<TrackListView> {
                     showLine: i < n - 1 || skeletons > 0,
                     edge: i == 0 || (i == n - 1 && skeletons == 0),
                     onTap: () {
+                      if(selecting||HardwareKeyboard.instance.isControlPressed||HardwareKeyboard.instance.isShiftPressed){choose(i);return;}
                       if (un == null) playRow(app, tracks, i);
                     },
                     onLike: () => app.library.toggleLike(t),

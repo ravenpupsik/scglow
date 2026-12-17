@@ -7,6 +7,7 @@ import '../core/json_store.dart';
 import '../core/models.dart';
 import '../core/sc_api.dart';
 import 'search_index.dart';
+import 'collection.dart';
 
 enum LibraryStatus { empty, loading, ready }
 
@@ -25,6 +26,16 @@ class LibraryController extends ChangeNotifier {
   static const cacheName = 'library_v1';
 
   final ScApi _api;
+  ScApi get catalog => _api;
+  late final collection = Collection(_store);
+  List<Track>? _byDate;
+  List<Track> get byDate => _byDate ??= sortLikes(_likes, LikesSort.dateLiked)
+      .map((e) => e.track).toList(growable: false);
+  List<Track> get allTracks => {
+    for (final t in collection.tracks) t.id:t,
+    for (final p in _playlists) for(final t in playlistTracks(p.id)??const <Track>[]) t.id:t,
+    for (final e in _likes) e.track.id:e.track,
+  }.values.toList();
   final JsonStore _store;
   final void Function(String source, ScAuthExpired error) onAuthProblem;
   final void Function(ScException error)? onError;
@@ -125,7 +136,10 @@ class LibraryController extends ChangeNotifier {
       ]);
 
   List<Track> search(String query) {
+    if (query.trim().isEmpty) return const [];
     final results = index.search(query);
+    final seen = results.map((t) => t.id).toSet();
+    results.addAll(collection.searchTracks(query).where((t) => seen.add(t.id)));
     if (_sort != LikesSort.dateLiked && results.length > 1) {
       results.sort((a, b) => compareTracks(a, b, _sort));
     }
@@ -138,15 +152,20 @@ class LibraryController extends ChangeNotifier {
       return;
     }
     _userId = userId;
-    await _loadCache(userId);
+    await Future.wait([_loadCache(userId), collection.open(userId)]);
+    if (_userId != userId) return;
     unawaited(refresh());
   }
 
   Future<int?> openCached() async {
+    final generation = _generation;
     final data = await _store.read(cacheName);
+    if (generation != _generation || _userId != null) return null;
     final uid = data?['userId'] as int?;
     if (uid == null) return null;
     _userId = uid;
+    await collection.open(uid);
+    if (_userId != uid) return null;
     _applyCache(data!);
     return uid;
   }
@@ -158,6 +177,7 @@ class LibraryController extends ChangeNotifier {
   }
 
   void reset({bool clearCache = false}) {
+    collection.close();
     _generation++;
     _userId = null;
     _likes = [];
@@ -377,13 +397,14 @@ class LibraryController extends ChangeNotifier {
   }
 
   void _invalidate() {
+    _byDate = null;
     _sortedLikes = null;
     _index = null;
   }
 
   Future<void> _loadCache(int userId) async {
     final data = await _store.read(cacheName);
-    if (data == null || data['userId'] != userId) return;
+    if (_userId != userId || data == null || data['userId'] != userId) return;
     _applyCache(data);
   }
 

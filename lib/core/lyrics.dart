@@ -29,8 +29,9 @@ class LyricLine {
       final word = words[i];
       final end =
           word.endMs ?? (i + 1 < words.length ? words[i + 1].startMs : endMs);
-      if (word.startMs <= positionMs && (end == null || positionMs < end))
+      if (word.startMs <= positionMs && (end == null || positionMs < end)) {
         return i;
+      }
     }
     return -1;
   }
@@ -98,8 +99,9 @@ class TrackLyrics {
               at is! int ||
               at < start ||
               (end != null && at >= end) ||
-              (words.isNotEmpty && at < words.last.startMs))
+              (words.isNotEmpty && at < words.last.startMs)) {
             break;
+          }
           words.add(LyricWord(word, at, _end(segment['end_ms'], at)));
         }
         if (words.length != segments.length ||
@@ -268,12 +270,14 @@ class LyricsRepository {
         );
         return null;
       }
-      if (response.statusCode != 200 || response.bodyBytes.length > 512 * 1024)
+      if (response.statusCode != 200 || response.bodyBytes.length > 512 * 1024) {
         return null;
+      }
       final record = jsonDecode(utf8.decode(response.bodyBytes));
       if (record is! Map<String, dynamic> ||
-          !_matches(record, title, artist, roundedSeconds))
+          !_matches(record, title, artist, roundedSeconds)) {
         continue;
+      }
       if (record['instrumental'] == true) {
         _remember(key, now.add(const Duration(minutes: 20)), null);
         return null;

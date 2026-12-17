@@ -1,11 +1,10 @@
 import '../strings.dart';
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
+import '../../app/ui_state.dart';
 import '../../core/models.dart';
-import '../../platform/open_url.dart';
 import '../format.dart';
 import '../motion.dart';
 import '../theme/tokens.dart';
@@ -25,7 +24,7 @@ class ArtistName extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = track.uploaderUrl;
-    if (url == null || url.isEmpty) {
+    if (url==null || url.isEmpty || track.artistName.trim().isEmpty) {
       return Text(track.artistName,
           maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style);
     }
@@ -43,7 +42,7 @@ class _ArtistLink extends StatefulWidget {
 
   final String name;
   final int maxLines;
-  final String url;
+  final String? url;
   final TextStyle style;
 
   @override
@@ -65,7 +64,12 @@ class _ArtistLinkState extends State<_ArtistLink> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => unawaited(openExternalUrl(widget.url)),
+        onTap: () {
+          final app=AppScope.of(context);
+          app.focus.exit();
+          app.panel.close();
+          app.nav.go(BrowseRoute(Destination.artist,name:widget.name,url:widget.url));
+        },
         child: Text(widget.name,
             maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: style),
       ),
@@ -104,6 +108,8 @@ class TrackRow extends StatelessWidget {
     this.onLike,
     this.forceHover = false,
     this.libraryStyle = false,
+    this.selected = false,
+    this.selecting = false,
   });
 
   final Track track;
@@ -120,6 +126,7 @@ class TrackRow extends StatelessWidget {
   final VoidCallback? onLike;
   final bool forceHover;
   final bool libraryStyle;
+  final bool selected,selecting;
 
   @override
   Widget build(BuildContext context) {
@@ -130,12 +137,14 @@ class TrackRow extends StatelessWidget {
       inset: RowGeo.hoverInset,
       builder: (openMenu) => Interactive(
         onTap: onTap,
-        onDoubleClick: onTap == null || blocked ? null : () => openFocusFor(context, track),
+        onDoubleClick: onTap == null || blocked || selecting ? null : () => openFocusFor(context, track),
         onSecondaryTap: openMenu,
         builder: (context, s) {
           final hovered = s.hovered || s.focused || forceHover;
           Color? fill;
-          if (s.pressed && !blocked) {
+          if (selected) {
+            fill = c.accent.withValues(alpha:.16);
+          } else if (s.pressed && !blocked) {
             fill = c.pressed;
           } else if (playing) {
             fill = libraryStyle
@@ -203,7 +212,7 @@ class TrackRow extends StatelessWidget {
         if (handle != null) SizedBox(width: RowGeo.handle, child: handle),
         SizedBox(
           width: Dp.dotCol,
-          child: playing ? Center(child: PlayingDot(color: c.accent)) : null,
+          child: selecting ? Icon(selected?Icons.check_circle:Icons.circle_outlined,size:13,color:selected?c.accent:c.muted) : playing ? Center(child: PlayingDot(color: c.accent)) : null,
         ),
         ArtImage(
             url: track.artworkUrl,

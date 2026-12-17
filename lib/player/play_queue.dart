@@ -130,6 +130,17 @@ class PlayQueue {
     if (_index < 0) _index = 0;
   }
 
+  void addAll(Iterable<Track> tracks) {
+    final batch = {for (final t in tracks) t.id: t};
+    if (batch.isEmpty) return;
+    _items = [
+      ..._items.take(_index + 1),
+      ..._items.skip(_index + 1).where((t) => !batch.containsKey(t.id)),
+      ...batch.values,
+    ];
+    if (_index < 0) _index = 0;
+  }
+
   bool remove(int trackId) {
     final i = _items.indexWhere((t) => t.id == trackId);
     if (i < 0) return false;

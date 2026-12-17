@@ -10,6 +10,13 @@ List<int> ids(Iterable t) => [for (final x in t) x.id as int];
 void main() {
   final five = [for (var i = 1; i <= 5; i++) track(i)];
 
+  test('batch selection preserves current track and moves duplicates to the end', () {
+    final q = PlayQueue()..setTracks(five, start: 1);
+    q.addAll([track(5), track(3), track(6), track(5)]);
+    expect(q.current!.id, 2);
+    expect(ids(q.items), [1, 2, 4, 5, 3, 6]);
+  });
+
   test('next / previous with repeat off, all, one', () {
     final q = PlayQueue()..setTracks(five, start: 0);
     expect(q.current!.id, 1);

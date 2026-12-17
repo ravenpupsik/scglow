@@ -160,6 +160,15 @@ http.Response handle(http.Request r) {
   http.Response json(Object o) => http.Response(jsonEncode(o), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
   final p = r.url.path;
+  if (p == '/search/tracks' || p == '/users/77/tracks') {
+    return json({'collection':[trackJson(21),trackJson(22)]});
+  }
+  if (p == '/search/users') {
+    return json({'collection':[{'id':77,'username':'Low Antenna','permalink_url':'https://soundcloud.com/low-antenna'}]});
+  }
+  if (p == '/search/playlists') {
+    return json({'collection':[{'id':90,'title':'Signal paths','track_count':7}]});
+  }
   if (p == '/me') {
     return json({'id': 5, 'username': 'listener', 'likes_count': bigLibrary ? bigLikes.length : 7});
   }

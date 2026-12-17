@@ -509,6 +509,7 @@ class _SettingsState extends State<SettingsCenter> {
       ),
     );
     add(0, 'Accent', palette('accent'), reset: () => setColor('accent', -1));
+    flag(0,'Start on Home',app.startHome);
     add(
       1,
       'Background',
@@ -645,6 +646,7 @@ class _SettingsState extends State<SettingsCenter> {
       app.theme,
       app.uiScale,
       app.studio,
+      app.startHome,
       app.tint,
       app.pulse,
       app.translucentWindow,

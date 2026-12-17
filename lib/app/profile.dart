@@ -26,6 +26,7 @@ class Profile {
     'transparent': a.translucentWindow.value,
     'tint': a.tint.value,
     'pulse': a.pulse.value,
+    'startHome': a.startHome.value,
     'reduce': a.reduceMotion.overrideValue,
   };
   static String encode(AppServices a) =>
@@ -39,6 +40,7 @@ class Profile {
         raw['transparent'] is! bool ||
         raw['tint'] is! bool ||
         raw['pulse'] is! bool ||
+        (raw.containsKey('startHome') && raw['startHome'] is! bool) ||
         !raw.containsKey('reduce') ||
         raw['reduce'] is! bool?) {
       throw const FormatException();
@@ -53,6 +55,7 @@ class Profile {
     a.translucentWindow.set(raw['transparent']);
     a.tint.set(raw['tint']);
     a.pulse.set(raw['pulse']);
+    a.startHome.set(raw['startHome'] ?? false);
     if (raw['reduce'] == null) {
       a.reduceMotion.followSystem();
     } else {

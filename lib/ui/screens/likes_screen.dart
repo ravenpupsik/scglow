@@ -1,4 +1,5 @@
 import '../strings.dart';
+import '../organize.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -24,10 +25,12 @@ class LikesScreen extends StatefulWidget {
 
 class _LikesScreenState extends State<LikesScreen> {
   final _scroll = ScrollController();
+  final selection=ValueNotifier(false);
   int _likesLen = 0;
 
   @override
   void dispose() {
+    selection.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -103,6 +106,7 @@ class _LikesScreenState extends State<LikesScreen> {
           );
         } else {
           body = TrackListView(
+            selection:selection,
             key: searching ? ValueKey(widget.query) : const PageStorageKey('likes-tracks'),
             tracks: tracks,
             controller: searching ? null : _scroll,
@@ -122,7 +126,8 @@ class _LikesScreenState extends State<LikesScreen> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  RefreshButton(
+                  if(searching)GlassChip(label:'SoundCloud',onTap:()=>app.nav.go(BrowseRoute(Destination.discover,name:widget.query.trim())))
+                  else RefreshButton(
                     size: Dp.libraryControlH,
                     refreshing: lib.refreshing,
                     onTap: () => refreshWithFeedback(app),
@@ -133,7 +138,8 @@ class _LikesScreenState extends State<LikesScreen> {
                         ? null
                         : () => app.player.playTracks(tracks, shuffle: false),
                   ),
-                  GlassChip(
+                  if(tracks.isNotEmpty)actionIcon(context,Icons.checklist_rounded,'Select tracks',()=>selection.value=true),
+                  if(!searching)GlassChip(
                     label: 'Shuffle',
                     height: Dp.libraryControlH,
                     glyph: AgGlyph.shuffle,
