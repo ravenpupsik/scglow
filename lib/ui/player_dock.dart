@@ -11,6 +11,7 @@ import '../player/play_queue.dart';
 import '../player/player_controller.dart';
 import 'cover_scene.dart';
 import 'focus_view.dart';
+import 'experience.dart' show showMoments;
 import 'format.dart';
 import 'player_glass.dart';
 import 'theme/tokens.dart';
@@ -321,6 +322,14 @@ class FloatingPlayer extends StatelessWidget {
                         tipLift: seekY - SeekLine.zone / 2,
                       ),
                     ),
+                    if (track != null)
+                      Positioned(
+                        left: seekX,
+                        right: seekRight,
+                        top: seekY - 13,
+                        height: 11,
+                        child: _MomentTicks(track),
+                      ),
                     Positioned(
                       right: rightGutter,
                       width: timeW + 2,
@@ -343,6 +352,49 @@ class FloatingPlayer extends StatelessWidget {
   }
 
   static const _btn = 30.0;
+}
+
+class _MomentTicks extends StatelessWidget {
+  const _MomentTicks(this.track);
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final player = app.player;
+    final col = app.library.collection;
+    return ListenableBuilder(
+      listenable: Listenable.merge([col,player.duration]),
+      builder: (context, _) {
+        final times = [for(final m in col.moments) if(m.id == track.id) m.ms]..sort();
+        if (times.isEmpty) return const SizedBox.shrink();
+        final duration = player.duration.value.inMilliseconds;
+        final total = duration > 0 ? duration : track.durationMs;
+        return LayoutBuilder(builder: (context, box) {
+          final groups = clusterMarks(times, total, box.maxWidth, merge: 14);
+          return Stack(clipBehavior: Clip.none,children:[
+            for(final g in groups)
+              Positioned(left:g.x-7,width:14,top:0,bottom:0,child: MouseRegion(
+                cursor:SystemMouseCursors.click,
+                child:GestureDetector(
+                  behavior:HitTestBehavior.opaque,
+                  onTap: () {
+                    if(g.count>1){
+                      showMoments(context);
+                    }else{
+                      player.seek(Duration(milliseconds:times[g.first]));
+                    }
+                  },
+                  child:Icon(g.count>1 ? Icons.bookmarks_rounded : Icons.bookmark_rounded,
+                    color:AgColors.of(context).accent,size:11,
+                    semanticLabel:'${context.tr("Favorite moments")} · ${formatMs(times[g.first])}'),
+                ),
+              )),
+          ]);
+        });
+      },
+    );
+  }
 }
 
 class _PlayerGlass extends StatelessWidget {

@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "app_identity.cpp"
   "flutter_window.cpp"
+  "glow_plugin.cpp"
   "main.cpp"
   "single_instance.cpp"
   "smtc_plugin.cpp"

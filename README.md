@@ -13,6 +13,17 @@ A personal music player for Windows, built with Flutter. Listen to local files o
 
 ## Features
 
+### Glow Experience
+
+- Open **Settings → Glow Studio** to preview the Classic, Cinema and Orbit scenes. Adjust Focus dimming, adjacent covers, visualizer height and the controls timeout. Set the timeout to 0 to keep controls visible.
+- Save a named look in **Profiles**. Select a name to apply it, or use the icons to rename, update or delete it. Quick save and older JSON profiles still work.
+- **Ctrl+K** opens the command palette. Type a command, then use ↑, ↓ and Enter. The account menu also offers the palette and saved moments.
+- **Ctrl+M** bookmarks the current position. Click the bookmark above the seek bar or use **Ctrl+Shift+M** to revisit or remove a moment. Moments stay with the current library even if you clear listening history.
+- **Ctrl+Shift+L** toggles Desktop Lyrics for this session. Drag the always-on-top window to move it. Click × to close. Without timed lyrics, the window displays the artist and track title. Adjust the text size in Glow Studio.
+- In Focus, the toolbar switches between Wave, Halo and Off. The visualizer reads the playback level of scglow's Windows audio session on the default output device. If the meter is unavailable, it can use a SoundCloud waveform. Animation pauses when the window loses focus, playback stops or reduced motion is enabled.
+
+### Library and playback
+
 - Choose **Local music** on the sign-in screen to get started without an account. Click the scglow logo or open **Settings → Appearance → Music services** to switch sources. Switching stops playback. Each source has its own queue, likes, history and saved playlists. The last selected source opens on startup.
 - Select **Add folder** to scan subfolders for MP3, FLAC, WAV, OGG, Opus, M4A, AAC, WMA and AIFF files. Metadata support varies by format. Removing a folder leaves the audio on disk. Tracks are identified by path, so moving files can break playlist references.
 - In **Music services**, check the track count for each folder. A warning indicates an inaccessible folder or an incomplete scan. Reconnect the drive and choose **Rescan**. During the same session, scglow reuses tags for unchanged files and keeps the current list visible while scanning.
@@ -27,7 +38,7 @@ A personal music player for Windows, built with Flutter. Listen to local files o
 - History stores up to 1,000 plays and 10 recent search terms locally per account. Pause recording or clear both from **Home → History**.
 
 - Settings (gear or Ctrl+,) includes English and Russian, a live appearance preview, eight presets, HEX accent and background colors, glass, motion and accessibility options. Changes save automatically. Undo changes restores the state from when Settings opened.
-- Profiles saves a personal preset locally. Export JSON writes a dated file in Documents. To import, copy its text and choose Paste JSON. Profiles contain interface preferences only.
+- Export JSON writes the current look to a dated file in Documents. To import, copy its text and choose Paste JSON. Profiles contain interface preferences only.
 - Alt+Left and Alt+Right or the mouse navigation buttons restore the previous or next page, including the active section and search.
 - Sign in with your SoundCloud account; your likes and playlists load from a local cache, then refresh quietly in the background.
 - Fast search and sorting across likes; like and unlike tracks.

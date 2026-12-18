@@ -17,6 +17,7 @@ import '../core/storage.dart';
 import '../core/web_session.dart';
 import '../platform/taskbar_buttons.dart';
 import '../platform/window_service.dart';
+import '../platform/desktop_lyrics.dart';
 import '../player/audio_backend.dart';
 import '../player/media_controls.dart';
 import '../player/player_controller.dart';
@@ -89,6 +90,7 @@ class AppServices {
   final TrackPanel panel = TrackPanel();
   final FocusMode focus = FocusMode();
   final LyricsController lyrics;
+  late final desktopLyrics = DesktopLyrics(player, lyrics, studio);
   late final TintController tint = TintController(prefs);
   late final UiScaleController uiScale = UiScaleController(prefs);
   late final BoolPref translucentWindow = BoolPref(prefs, 'translucent_window');
@@ -149,6 +151,7 @@ class AppServices {
   }
 
   void wire() {
+    if (Platform.isWindows) desktopLyrics.connect();
     lyrics.localLyrics=library.sources.files.lyrics;
     if(startHome.value) nav.reset(home:true);
     player.onStarted = (track)=>library.collection.listen(track);
@@ -272,6 +275,7 @@ class AppServices {
       if (!window.active.value) unawaited(player.save());
     });
     window.beforeQuit = () async {
+      desktopLyrics.set(false);
       await library.collection.saved;
       await library.sources.files.saved;
       await player.save();

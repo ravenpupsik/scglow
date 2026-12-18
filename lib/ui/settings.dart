@@ -13,10 +13,105 @@ import '../app/studio.dart';
 import '../app/ui_state.dart';
 import 'motion.dart';
 import 'music_services.dart';
+import 'organize.dart' show actionIcon, confirmAction, glassDialog;
+import 'visualizer.dart';
 import 'theme/tokens.dart';
 import 'strings.dart';
 
 const themeLabels = ['System', 'Light', 'Night'];
+
+class _SceneSample extends StatefulWidget {
+  const _SceneSample();
+  @override
+  State<_SceneSample> createState() => _SceneSampleState();
+}
+
+class _SceneSampleState extends State<_SceneSample> {
+  final sample = ValueNotifier(
+    List.generate(
+      64,
+      (i) => .18 + .62 * math.sin(i * .27).abs() * math.cos(i * .78).abs(),
+    ),
+  );
+  @override
+  void dispose() {
+    sample.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AgColors.of(context);
+    final p = AppScope.of(context).studio;
+    return AnimatedContainer(
+      duration: MotionScope.duration(context, 200),
+      height: 146,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: RadialGradient(
+          radius: 1.35,
+          colors: [
+            Color.alphaBlend(c.accent.withValues(alpha: .53), c.bg),
+            c.bg,
+          ],
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (ctx, box) => Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: p['shade'] / 100),
+              ),
+            ),
+            if (p['visual'] != 0)
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: EnvelopePainter(
+                    sample,
+                    Rect.fromCenter(
+                      center: Offset(box.maxWidth / 2, 73),
+                      width: 88,
+                      height: 88,
+                    ),
+                    p['visual'],
+                    p['vizHeight'] / 100,
+                    c.accent,
+                    c.ink,
+                  ),
+                ),
+              ),
+            if (p['sides'] == 1)
+              Container(
+                width: 140,
+                height: 68,
+                decoration: c.card(fill: c.cardGlass, radius: 12),
+              ),
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [c.accent, Color.lerp(c.accent, Colors.black, .78)!],
+                ),
+              ),
+              child: const Icon(
+                Icons.graphic_eq_rounded,
+                size: 38,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class SettingsButton extends StatelessWidget {
   const SettingsButton({super.key});
@@ -35,7 +130,7 @@ class SettingsButton extends StatelessWidget {
   );
 }
 
-void showSettings(BuildContext context) {
+void showSettings(BuildContext context, {int page = 0}) {
   showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -52,12 +147,13 @@ void showSettings(BuildContext context) {
         ),
       );
     },
-    pageBuilder: (_, _, _) => const SettingsCenter(),
+    pageBuilder: (_, _, _) => SettingsCenter(initialPage: page),
   );
 }
 
 class SettingsCenter extends StatefulWidget {
-  const SettingsCenter({super.key});
+  const SettingsCenter({super.key, this.initialPage = 0});
+  final int initialPage;
   @override
   State<SettingsCenter> createState() => _SettingsState();
 }
@@ -66,7 +162,7 @@ class _SettingsState extends State<SettingsCenter> {
   late final AppServices app;
   late final Map<String, dynamic> initial;
   bool ready = false;
-  int page = 0;
+  late int page = widget.initialPage;
   final search = TextEditingController();
   String query = '', notice = '';
   static const pages = [
@@ -75,6 +171,7 @@ class _SettingsState extends State<SettingsCenter> {
     'Motion',
     'Accessibility',
     'Profiles',
+    'Glow Studio',
   ];
   static const icons = [
     Icons.palette_outlined,
@@ -82,6 +179,7 @@ class _SettingsState extends State<SettingsCenter> {
     Icons.graphic_eq_rounded,
     Icons.accessibility_new_rounded,
     Icons.tune_rounded,
+    Icons.auto_awesome_rounded,
   ];
   @override
   void didChangeDependencies() {
@@ -102,6 +200,141 @@ class _SettingsState extends State<SettingsCenter> {
   String t(String key) => context.tr(key);
   AgColors get c => AgColors.of(context);
   Studio get p => app.studio;
+  static const _profilesKey = 'studio_named_v1';
+  Map<String, String> get named {
+    final result = <String, String>{};
+    for (final row
+        in app.prefs?.getStringList(_profilesKey) ?? const <String>[]) {
+      final split = row.indexOf('\n');
+      if (split > 0) result[row.substring(0, split)] = row.substring(split + 1);
+    }
+    return result;
+  }
+
+  Future<void> saveNamed(Map<String, String> profiles) async {
+    try {
+      final ok = await app.prefs!.setStringList(_profilesKey, [
+        for (final e in profiles.entries) '${e.key}\n${e.value}',
+      ]);
+      feedback(ok ? 'Profile saved' : 'Transfer failed');
+    } catch (_) {
+      feedback('Transfer failed');
+    }
+  }
+
+  Future<void> nameProfile([String? old]) async {
+    var draft = old ?? '';
+    final rows = named;
+    final name = await glassDialog<String>(
+      context,
+      old == null ? 'New profile' : 'Rename profile',
+      (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          final valid =
+              draft.isNotEmpty &&
+              !rows.keys.any((k) => k.toLowerCase() == draft.toLowerCase());
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                initialValue: old,
+                autofocus: true,
+                maxLength: 40,
+                decoration: InputDecoration(
+                  labelText: t('Profile name'),
+                  errorText: draft.isNotEmpty && !valid && draft != old
+                      ? t('Name already used')
+                      : null,
+                ),
+                onChanged: (v) => update(() => draft = v.trim()),
+                onFieldSubmitted: (_) {
+                  if (valid) Navigator.pop(ctx, draft);
+                },
+              ),
+              FilledButton(
+                onPressed: valid ? () => Navigator.pop(ctx, draft) : null,
+                child: Text(t('Save')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (name == null || !mounted) return;
+    rows[name] = old == null ? Profile.encode(app) : rows.remove(old)!;
+    await saveNamed(rows);
+  }
+
+  Widget profiles() {
+    final rows = named;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final e in rows.entries)
+          Row(
+            children: [
+              Expanded(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    foregroundColor: c.ink,
+                  ),
+                  onPressed: () {
+                    try {
+                      Profile.apply(app, jsonDecode(e.value));
+                      feedback('Imported');
+                    } on FormatException {
+                      feedback('Invalid profile');
+                    }
+                  },
+                  icon: Icon(Icons.palette_outlined, color: c.accent, size: 18),
+                  label: Text(
+                    e.key,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              actionIcon(
+                context,
+                Icons.edit_outlined,
+                'Rename profile',
+                () => nameProfile(e.key),
+              ),
+              actionIcon(
+                context,
+                Icons.save_outlined,
+                'Update profile',
+                () async {
+                  if (await confirmAction(context, 'Update profile', e.key) &&
+                      mounted) {
+                    await saveNamed(named..[e.key] = Profile.encode(app));
+                  }
+                },
+              ),
+              actionIcon(
+                context,
+                Icons.delete_outline_rounded,
+                'Delete profile',
+                () async {
+                  if (await confirmAction(context, 'Delete profile', e.key) &&
+                      mounted) {
+                    await saveNamed(named..remove(e.key));
+                  }
+                },
+              ),
+            ],
+          ),
+        choice(
+          'New profile',
+          false,
+          () => nameProfile(),
+          icon: const Icon(Icons.add, size: 16),
+        ),
+      ],
+    );
+  }
+
   void feedback(String message) {
     if (mounted) setState(() => notice = message);
   }
@@ -512,12 +745,21 @@ class _SettingsState extends State<SettingsCenter> {
       ),
     );
     add(0, 'Accent', palette('accent'), reset: () => setColor('accent', -1));
-    flag(0,'Start on Home',app.startHome);
-    add(0,'Music services',TextButton.icon(icon:const Icon(Icons.library_music_outlined),label:Text(app.library.local?t('Local music'):'SoundCloud'),onPressed:(){
-      final root=Navigator.of(context).context;
-      Navigator.of(context).pop();
-      manageMusic(root);
-    }),compact:true);
+    flag(0, 'Start on Home', app.startHome);
+    add(
+      0,
+      'Music services',
+      TextButton.icon(
+        icon: const Icon(Icons.library_music_outlined),
+        label: Text(app.library.local ? t('Local music') : 'SoundCloud'),
+        onPressed: () {
+          final root = Navigator.of(context).context;
+          Navigator.of(context).pop();
+          manageMusic(root);
+        },
+      ),
+      compact: true,
+    );
     add(
       1,
       'Background',
@@ -586,6 +828,7 @@ class _SettingsState extends State<SettingsCenter> {
     const savedKey = 'studio_saved_profile';
     final saved = app.prefs?.getString(savedKey);
     if (app.prefs != null) {
+      add(4, 'Saved looks', profiles());
       add(
         4,
         'My profile',
@@ -642,6 +885,75 @@ class _SettingsState extends State<SettingsCenter> {
         feedback('Restored');
       }),
     );
+    add(
+      5,
+      'Focus scenes',
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final scene in const [
+            ('Classic', 0, 0, 1),
+            ('Cinema', 1, 55, 0),
+            ('Orbit', 2, 32, 0),
+          ])
+            choice(
+              scene.$1,
+              p['visual'] == scene.$2 &&
+                  p['shade'] == scene.$3 &&
+                  p['sides'] == scene.$4,
+              () => p.replace({
+                ...p.values,
+                'visual': scene.$2,
+                'shade': scene.$3,
+                'sides': scene.$4,
+              }),
+            ),
+        ],
+      ),
+    );
+    add(
+      5,
+      'Visualizer',
+      choices(['Off', 'Wave', 'Halo'], p['visual'], (v) => p.set('visual', v)),
+    );
+    range(5, 'Visualizer height', 'vizHeight', enabled: p['visual'] != 0);
+    range(5, 'Focus dimming', 'shade');
+    add(
+      5,
+      'Show adjacent covers',
+      toggle(
+        'Show adjacent covers',
+        p['sides'] == 1,
+        (v) => p.set('sides', v ? 1 : 0),
+      ),
+      compact: true,
+    );
+    range(5, 'Hide controls after (0 = never)', 'idle', unit: t(' sec'));
+    add(
+      5,
+      'Desktop Lyrics',
+      toggle('Desktop Lyrics', app.desktopLyrics.value, app.desktopLyrics.set),
+      compact: true,
+    );
+    add(
+      5,
+      'Lyrics window',
+      Text(
+        t(
+          'Drag to move. Synced lines follow playback. Other tracks show the artist and title.',
+        ),
+        style: AgType.ui(13, c.ink2),
+      ),
+    );
+    range(5, 'Desktop text size', 'lyricSize', unit: ' px');
+    if (app.prefs != null) {
+      add(
+        5,
+        'Save this look',
+        choice('New profile', false, () => nameProfile()),
+      );
+    }
     if (result.isEmpty) {
       result.add(Text(t('No results'), style: AgType.ui(15, c.muted)));
     }
@@ -654,6 +966,7 @@ class _SettingsState extends State<SettingsCenter> {
       app.theme,
       app.uiScale,
       app.studio,
+      app.desktopLyrics,
       app.startHome,
       app.tint,
       app.pulse,
@@ -839,8 +1152,12 @@ class _SettingsState extends State<SettingsCenter> {
                                     horizontal: 22,
                                   ),
                                   children: [
-                                    if (query.isEmpty && page < 2) ...[
-                                      preview(),
+                                    if (query.isEmpty &&
+                                        (page < 2 || page == 5)) ...[
+                                      if (page == 5)
+                                        const _SceneSample()
+                                      else
+                                        preview(),
                                       const SizedBox(height: 14),
                                     ],
                                     ...entries(),

@@ -60,6 +60,7 @@ class Shelf {
 }
 
 typedef Listen = ({int id, int at});
+typedef Moment = ({int id, int ms});
 
 /// Local collection, separate from the replaceable SoundCloud cache.
 /// Track references contain display metadata only, never playable URLs.
@@ -68,6 +69,7 @@ class Collection extends ChangeNotifier {
   final JsonStore store;
   final shelves = <Shelf>[];
   final history = <Listen>[];
+  final moments = <Moment>[];
   final pins = <int>{};
   final folders = <String>{};
   final queries = <String>[];
@@ -87,6 +89,7 @@ class Collection extends ChangeNotifier {
     _epoch++;
     _uid = null;
     shelves.clear();
+    moments.clear();
     history.clear();
     pins.clear();
     folders.clear();
@@ -120,6 +123,12 @@ class Collection extends ChangeNotifier {
         queries.addAll(List<String>.from(data['queries']));
         recording = data['recording'] as bool;
         _tracks.addAll({for (final t in tracks) t.id: t});
+        for(final pair in data['moments'] as List? ?? const []) {
+          if (pair is List && pair.length == 2 && _tracks.containsKey(pair[0]) &&
+              pair[1] is int && pair[1] >= 0) {
+            moments.add((id:pair[0] as int, ms:pair[1] as int));
+          }
+        }
         if (events.any((event) => !_tracks.containsKey(event.id)) ||
             lists.any((list) => list.ids.any((id) => !_tracks.containsKey(id)))) {
           throw const FormatException('Missing track in collection');
@@ -145,6 +154,7 @@ class Collection extends ChangeNotifier {
     if (uid == null) return;
     folders.addAll(shelves.map((s) => s.folder).where((f) => f.isNotEmpty));
     final keep = {
+      for (final m in moments) m.id,
       for (final e in history) e.id,
       for (final s in shelves) ...s.ids,
     };
@@ -152,6 +162,7 @@ class Collection extends ChangeNotifier {
     final data = <String, dynamic>{
       'tracks': [for (final t in _tracks.values) t.toJson()..remove('media')],
       'lists': [for (final s in shelves) s.toJson()],
+      'moments':[for(final m in moments)[m.id,m.ms]],
       'history': [
         for (final e in history) [e.id, e.at],
       ],
@@ -180,6 +191,20 @@ class Collection extends ChangeNotifier {
 
   void _remember(Track t) {
     _tracks[t.id] = Track.fromJson(t.toJson()..remove('media'));
+  }
+
+  bool bookmark(Track track, Duration at) {
+    if (!ready || at.isNegative || track.isLocal != (_uid == 0)) return false;
+    final ms = at.inMilliseconds;
+    if (moments.any((m) => m.id == track.id && (m.ms-ms).abs()<1000)) return false;
+    _remember(track);
+    moments.insert(0,(id:track.id,ms:ms));
+    save();
+    return true;
+  }
+
+  void removeMoment(Moment m) {
+    if(moments.remove(m)) save();
   }
 
   void listen(Track t, {int? at}) {

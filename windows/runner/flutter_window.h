@@ -8,6 +8,7 @@
 
 #include "smtc_plugin.h"
 #include "tray_plugin.h"
+#include "glow_plugin.h"
 
 #include "win32_window.h"
 
@@ -34,6 +35,7 @@ class FlutterWindow : public Win32Window {
 
   std::unique_ptr<SmtcPlugin> smtc_;
   std::unique_ptr<TrayPlugin> tray_;
+  std::unique_ptr<GlowPlugin> glow_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

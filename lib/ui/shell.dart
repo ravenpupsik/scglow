@@ -11,6 +11,8 @@ import '../app/ui_state.dart';
 import 'cover_scene.dart';
 import 'focus_lyrics.dart';
 import 'focus_view.dart';
+import 'experience.dart';
+import 'visualizer.dart';
 import 'player_dock.dart';
 import 'theme/tokens.dart';
 import 'top_bar.dart';
@@ -473,6 +475,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       _app?.focus.removeListener(_syncFocus);
       _app?.lyrics.removeListener(_onLyricsChanged);
       _app?.reduceMotion.removeListener(_onReduce);
+      _app?.studio.removeListener(_updateFocusControls);
       _app?.updates.onSilentOffer = null;
       _app = app;
       app.panel.addListener(_onPanelChanged);
@@ -480,6 +483,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       app.focus.addListener(_syncFocus);
       app.lyrics.addListener(_onLyricsChanged);
       app.reduceMotion.addListener(_onReduce);
+      app.studio.addListener(_updateFocusControls);
       app.updates.onSilentOffer = _onSilentOffer;
       _anim.value = _wantOpen ? 1 : 0;
       _focusAnim.value = app.focus.isOn ? 1 : 0;
@@ -545,7 +549,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
         _barHasFocus) {
       return;
     }
-    _focusIdle = Timer(const Duration(seconds: 3), () {
+    final idle=app.studio['idle'];
+    if(idle==0)return;
+    _focusIdle = Timer(Duration(seconds: idle), () {
       if (_reduce) {
         _focusHide.value = 1;
       } else {
@@ -702,6 +708,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     _app?.focus.removeListener(_syncFocus);
     _app?.lyrics.removeListener(_onLyricsChanged);
     _app?.reduceMotion.removeListener(_onReduce);
+    _app?.studio.removeListener(_updateFocusControls);
     _app?.updates.onSilentOffer = null;
     _anim.dispose();
     _focusAnim.dispose();
@@ -755,7 +762,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                     return AnimatedBuilder(
                       animation: Listenable.merge([
                         _anim, _focusAnim, _focusHide, _lyricsAnim,
-                        app.focus, app.lyrics,
+                        app.focus, app.lyrics, app.studio,
                       ]),
                       builder: (context, _) {
                         final g = PanelGeo(size, _anim.value, maxColumn: maxCol);
@@ -804,7 +811,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           (size.width + (lay.leftWidth - size.width) * barT - barW) / 2,
                           normalCapPos.dy + (lyricsBarTop - normalCapPos.dy) * lyricsT,
                         );
-                        final sidesOpacity = app.lyrics.isOpen && _focusAnim.isAnimating
+                        final sidesOpacity = app.studio['sides']==0 || app.lyrics.isOpen && _focusAnim.isAnimating
                             ? 0.0
                             : (1 - hidden) * (1 - _lyricsAnim.value) * (1 - _anim.value);
 
@@ -1020,7 +1027,11 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                 ),
                               ),
                             if (raised && showRestBlur) restBlur,
+                            if(inFocus && app.studio['shade']>0)
+                              Positioned.fill(child:IgnorePointer(child:ColoredBox(color:Colors.black.withValues(alpha:v*app.studio['shade']/100)))),
                             ...sides,
+                            if(inFocus && app.studio['visual']!=0)
+                              Positioned.fill(key:const ValueKey('glow-visualizer'),child:Opacity(opacity:v,child:GlowVisualizer(cover:coverRect))),
                             if (raised && showHero) hero,
                             if (lyricsLayout != null && lyrics != null)
                               Positioned.fromRect(
@@ -1050,6 +1061,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             ?capsuleGhost,
                             capsule,
                             ?panelLayer,
+                            if(inFocus && !shown && hidden<1)
+                              Positioned(key:const ValueKey('focus-tools'),top:6,left:0,right:0,
+                                child:Center(child:IgnorePointer(ignoring:!app.focus.isOn,
+                                  child:Opacity(opacity:v*(1-hidden),child:const FocusTools())))),
                             buttons,
                             const SnackbarHost(key: ValueKey('snackbar')),
                             if (app.focus.isOn && hidden == 1)

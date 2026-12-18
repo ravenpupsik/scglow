@@ -7,6 +7,7 @@ import '../app/app_services.dart';
 import '../app/session_controller.dart';
 import '../app/ui_state.dart';
 import 'motion.dart';
+import 'experience.dart';
 import 'screens/likes_screen.dart';
 import 'screens/discovery.dart';
 import 'screens/login_screen.dart';
@@ -184,6 +185,10 @@ class _ShortcutsState extends State<_Shortcuts> {
       },
       child: CallbackShortcuts(
         bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, control:true,includeRepeats:false):()=>showCommands(context),
+          const SingleActivator(LogicalKeyboardKey.keyM, control:true,includeRepeats:false):()=>saveMoment(context),
+          const SingleActivator(LogicalKeyboardKey.keyM, control:true,shift:true,includeRepeats:false):()=>showMoments(context),
+          const SingleActivator(LogicalKeyboardKey.keyL,control:true,shift:true,includeRepeats:false):()=>app.desktopLyrics.set(!app.desktopLyrics.value),
           const SingleActivator(LogicalKeyboardKey.comma, control: true): () => showSettings(context),
           const SingleActivator(LogicalKeyboardKey.arrowLeft,alt:true): app.nav.back,
           const SingleActivator(LogicalKeyboardKey.arrowRight,alt:true): app.nav.forward,

@@ -17,7 +17,16 @@ class Studio extends ChangeNotifier {
   }
   final SharedPreferences? prefs;
   static const key = 'studio_v1';
+  static const glowDefaults = <String, int>{
+    'visual': 0,
+    'idle': 3,
+    'sides': 1,
+    'shade': 0,
+    'vizHeight': 100,
+    'lyricSize': 22,
+  };
   static const defaults = <String, int>{
+    ...glowDefaults,
     'language': 0,
     'accent': -1,
     'background': -1,
@@ -31,6 +40,12 @@ class Studio extends ChangeNotifier {
     'border': 100,
   };
   static const ranges = {
+    'visual': (0, 2),
+    'idle': (0, 15),
+    'sides': (0, 1),
+    'shade': (0, 85),
+    'vizHeight': (30, 150),
+    'lyricSize': (15, 32),
     'language': (0, 2),
     'accent': (-1, 0xffffff),
     'background': (-1, 0xffffff),
@@ -46,7 +61,12 @@ class Studio extends ChangeNotifier {
   static Map<String, int> decode(Object? raw) {
     // Profiles exported by 1.8.0 predate background restoration.
     if (raw is! Map) throw const FormatException();
-    final data = {'previousTheme': -1, 'previousTint': -1, ...raw};
+    final data = {
+      ...glowDefaults,
+      'previousTheme': -1,
+      'previousTint': -1,
+      ...raw,
+    };
     if (!defaults.keys.every(
       (k) =>
           data[k] is int &&

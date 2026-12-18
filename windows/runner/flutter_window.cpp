@@ -29,6 +29,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  glow_ = std::make_unique<GlowPlugin>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   smtc_ = std::make_unique<SmtcPlugin>(
       flutter_controller_->engine()->messenger(), GetHandle());
   tray_ = std::make_unique<TrayPlugin>(
@@ -51,6 +53,7 @@ void FlutterWindow::OnDestroy() {
   if (HWND handle = GetHandle()) single_instance::UntagWindow(handle);
   smtc_ = nullptr;
   tray_ = nullptr;
+  glow_ = nullptr;
   flutter_controller_ = nullptr;
 
   Win32Window::OnDestroy();

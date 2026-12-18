@@ -43,6 +43,22 @@ class TrackLyrics {
   final List<LyricLine> lines;
   final String plain;
 
+  String? timedLine(int ms) {
+    var first = 0, end = lines.length;
+    while(first < end){
+      final mid = (first + end) ~/ 2;
+      if(lines[mid].startMs <= ms) {
+        first = mid + 1;
+      } else {
+        end = mid;
+      }
+    }
+    if(first == 0) return null;
+    final line = lines[first - 1];
+    if(line.endMs != null && ms >= line.endMs!) return null;
+    return line.text.trim().isEmpty ? null : line.text;
+  }
+
   static TrackLyrics? fromRecord(Map<String, dynamic> record) {
     if (record['instrumental'] == true) return null;
     final lyricsfile = record['lyricsfile'];

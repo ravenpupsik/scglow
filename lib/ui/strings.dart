@@ -1,6 +1,44 @@
 import 'package:flutter/widgets.dart';
 
 const _ru = <String, String>{
+  "New profile":"Новый профиль",
+  "Rename profile":"Переименовать профиль",
+  "Delete profile":"Удалить профиль",
+  "Update profile":"Обновить профиль",
+  "Profile name":"Название профиля",
+  "Name already used":"Это имя уже занято",
+  "Saved looks":"Мои оформления",
+  "Save this look":"Сохранить оформление",
+  "Focus scenes":"Сцены фокуса",
+  "Classic":"Классика",
+  "Cinema":"Кино",
+  "Orbit":"Орбита",
+  "Visualizer":"Визуализатор",
+  "Wave":"Волна",
+  "Halo":"Сияние",
+  "Visualizer height":"Высота визуализатора",
+  "Focus dimming":"Затемнение в фокусе",
+  "Show adjacent covers":"Показывать соседние обложки",
+  "Hide controls after (0 = never)":"Скрывать панель через (0 — никогда)",
+  " sec":" с",
+  "Desktop Lyrics":"Текст поверх окон",
+  "Hide desktop lyrics":"Скрыть текст поверх окон",
+  "Lyrics window":"Окно текста",
+  "Drag to move. Synced lines follow playback. Other tracks show the artist and title.":"Перетащите окно в удобное место. Строки меняются в такт песне. Для треков без синхронизации видны исполнитель и название.",
+  "Desktop text size":"Размер текста поверх окон",
+  "Play a track first":"Сначала включите трек",
+  "Moment saved":"Момент сохранён",
+  "Moment already saved":"Этот момент уже сохранён",
+  "Favorite moments":"Любимые моменты",
+  "Save moment":"Сохранить момент",
+  "Remove moment":"Удалить момент",
+  "Track unavailable":"Трек недоступен",
+  "Press Ctrl+M while listening to bookmark the current position.":"Нажмите Ctrl+M во время прослушивания, чтобы сохранить этот момент.",
+  "Exit Focus":"Выйти из фокуса",
+  "Next track":"Следующий трек",
+  "Previous track":"Предыдущий трек",
+  "Command Palette":"Палитра команд",
+  "Find a command":"Найти команду",
   "Music services":"Музыкальные сервисы",
   "Local music":"Моя музыка",
   "On this computer":"На этом компьютере",
@@ -319,8 +357,8 @@ extension ScStrings on BuildContext {
     final ru = Localizations.maybeLocaleOf(this)?.languageCode == 'ru';
     if (source == 'Shortcut list') {
       return ru
-          ? 'Ctrl + ,    Настройки\nCtrl + F    Поиск\nAlt + ← / →    Назад и вперёд\nПробел    Пауза или воспроизведение\n← / →    Перемотка на 5 секунд\nEsc    Закрыть панель'
-          : 'Ctrl + ,    Settings\nCtrl + F    Search\nAlt + ← / →    Back and forward\nSpace    Play or pause\n← / →    Seek 5 seconds\nEsc    Close panel';
+          ? 'Ctrl + K    Палитра команд\nCtrl + M    Сохранить момент\nCtrl + Shift + M    Любимые моменты\nCtrl + Shift + L    Текст поверх окон\nCtrl + ,    Настройки\nCtrl + F    Поиск\nAlt + ← / →    Назад и вперёд\nПробел    Пауза или воспроизведение\n← / →    Перемотка на 5 секунд\nEsc    Закрыть панель'
+          : 'Ctrl + K    Command Palette\nCtrl + M    Save moment\nCtrl + Shift + M    Favorite moments\nCtrl + Shift + L    Desktop Lyrics\nCtrl + ,    Settings\nCtrl + F    Search\nAlt + ← / →    Back and forward\nSpace    Play or pause\n← / →    Seek 5 seconds\nEsc    Close panel';
     }
     if (source == 'Profile description') {
       return ru
