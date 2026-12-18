@@ -240,7 +240,7 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<void> refreshOnFocus() {
-    if (_refreshing != null) return Future.value();
+    if (local || _refreshing != null) return Future.value();
     final last = _lastRefreshAt;
     if (last != null && _clock().difference(last) < focusMinInterval) {
       return Future.value();

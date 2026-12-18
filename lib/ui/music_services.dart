@@ -17,19 +17,21 @@ Future<void> manageMusic(BuildContext context) async {
   final a = AppScope.of(context);
   final lib = a.library;
   final files = lib.sources.files;
+  var readable = true;
   try {
     await files.load();
   } catch (_) {
-    a.messages.show('Could not read folders');
-    return;
+    readable = false;
   }
   if (!context.mounted) return;
   final result = await glassDialog<String>(
     context,
     'Music services',
-    (ctx) => StatefulBuilder(
-      builder: (ctx, update) {
+    (ctx) => ListenableBuilder(
+      listenable: lib,
+      builder: (ctx, _) {
         final c = AgColors.of(ctx);
+        final scanning = lib.local && lib.refreshing;
         Widget source(bool local, IconData icon, String label, String sub) =>
             ListTile(
               shape: RoundedRectangleBorder(
@@ -48,7 +50,9 @@ Future<void> manageMusic(BuildContext context) async {
                     : Icons.chevron_right_rounded,
                 color: local == lib.local ? c.accent : c.muted,
               ),
-              onTap: () => Navigator.pop(ctx, local ? 'files' : 'cloud'),
+              onTap: local && !readable
+                  ? null
+                  : () => Navigator.pop(ctx, local ? 'files' : 'cloud'),
             );
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -64,20 +68,39 @@ Future<void> manageMusic(BuildContext context) async {
               true,
               Icons.library_music_outlined,
               'Local music',
-              ctx.tr('On this computer'),
+              ctx.tr(
+                !readable
+                    ? 'Could not read folders'
+                    : scanning
+                    ? 'Scanning folders…'
+                    : lib.local && files.roots.isNotEmpty
+                    ? '${files.files.length} tracks'
+                    : 'On this computer',
+              ),
             ),
             const SizedBox(height: 14),
             for (final root in files.roots)
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.folder_outlined),
+                leading: Icon(
+                  files.incomplete.contains(root)
+                      ? Icons.warning_amber_rounded
+                      : Icons.folder_outlined,
+                  color: files.incomplete.contains(root) ? c.accent : c.ink2,
+                ),
                 title: Text(
                   p.basename(root),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  p.dirname(root),
+                  [
+                    if (files.incomplete.contains(root))
+                      ctx.tr('Some files could not be read')
+                    else if (files.folderCount(root) != null && !scanning)
+                      ctx.tr('${files.folderCount(root)} tracks'),
+                    p.dirname(root),
+                  ].join('  ·  '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -85,7 +108,7 @@ Future<void> manageMusic(BuildContext context) async {
                   ctx,
                   Icons.remove_circle_outline,
                   'Remove folder',
-                  lib.refreshing && lib.local
+                  scanning || !readable
                       ? null
                       : () async {
                           if (!await confirmAction(
@@ -101,28 +124,40 @@ Future<void> manageMusic(BuildContext context) async {
                               [...files.roots]..remove(root),
                             );
                             if (lib.local) await lib.refresh();
-                            if (ctx.mounted) update(() {});
+                            if (!lib.local && ctx.mounted) Navigator.pop(ctx);
                           } catch (_) {
                             a.messages.show('Could not save collection');
                           }
                         },
                 ),
               ),
-            OutlinedButton.icon(
-              onPressed: lib.local && lib.refreshing
-                  ? null
-                  : () async {
-                      try {
-                        final dir = await getDirectoryPath();
-                        if (dir == null || !ctx.mounted) return;
-                        await files.configure([...files.roots, dir]);
-                        if (ctx.mounted) Navigator.pop(ctx, 'scan');
-                      } catch (_) {
-                        a.messages.show('Could not save collection');
-                      }
-                    },
-              icon: const Icon(Icons.create_new_folder_outlined),
-              label: Text(ctx.tr('Add folder')),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: scanning || !readable
+                      ? null
+                      : () async {
+                          try {
+                            final dir = await getDirectoryPath();
+                            if (dir == null || !ctx.mounted) return;
+                            await files.configure([...files.roots, dir]);
+                            if (ctx.mounted) Navigator.pop(ctx, 'scan');
+                          } catch (_) {
+                            a.messages.show('Could not save collection');
+                          }
+                        },
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  label: Text(ctx.tr('Add folder')),
+                ),
+                if (lib.local && files.roots.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: scanning || !readable ? null : lib.refresh,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(ctx.tr('Rescan')),
+                  ),
+              ],
             ),
             const SizedBox(height: 12),
             Text(
@@ -142,7 +177,8 @@ Future<void> manageMusic(BuildContext context) async {
               style: AgType.ui(12, c.ink2),
             ),
             TextButton.icon(
-              onPressed: lib.collection.ready
+              onPressed:
+                  lib.collection.ready && !scanning && (!lib.local || readable)
                   ? () => Navigator.pop(ctx, 'import')
                   : null,
               icon: const Icon(Icons.file_open_outlined),
@@ -220,6 +256,41 @@ Future<void> importPlaylist(BuildContext context) async {
               dense: true,
               title: Text(ctx.tr(item.$1)),
               trailing: Text(item.$2.toString()),
+            ),
+          if (result.unmatched.isNotEmpty)
+            ExpansionTile(
+              title: Text(
+                ctx.tr('Unmatched tracks'),
+                style: AgType.ui(14, AgColors.of(ctx).ink),
+              ),
+              children: [
+                SizedBox(
+                  height: result.unmatched.length.clamp(1, 4) * 62.0,
+                  child: ListView.builder(
+                    primary: false,
+                    itemCount: result.unmatched.length,
+                    itemBuilder: (context, index) {
+                      final e = result.unmatched[index];
+                      return ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.music_note_outlined),
+                        title: Text(
+                          e.title.isEmpty ? e.location : e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: e.artist.isEmpty
+                            ? null
+                            : Text(
+                                e.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           FilledButton(
             onPressed: result.tracks.isEmpty

@@ -1117,7 +1117,7 @@ class _DiscoveryState extends State<Discovery> {
         glyph: Icons.tune_rounded,
       ),
     ];
-    if (lib.refreshing) {
+    if (lib.refreshing && files.files.isEmpty) {
       return page(
         t('Local music'),
         const Center(child: CircularProgressIndicator()),
@@ -1127,9 +1127,9 @@ class _DiscoveryState extends State<Discovery> {
       return page(
         t('Local music'),
         empty(
-          'Add a music folder to get started.',
+          files.incomplete.isNotEmpty ? 'Some files could not be read' : 'Add a music folder to get started.',
           action: pill(
-            t('Add folder'),
+            t(files.incomplete.isNotEmpty ? 'Music services' : 'Add folder'),
             () => manageMusic(context),
             active: true,
             glyph: Icons.create_new_folder_outlined,
@@ -1143,6 +1143,10 @@ class _DiscoveryState extends State<Discovery> {
       files.tracks,
       actions: actions,
       before: [
+        if (lib.refreshing)
+          Text(t('Scanning folders…'), style: AgType.ui(13, c.ink2))
+        else if (files.incomplete.isNotEmpty)
+          pill(t('Some files could not be read'), () => manageMusic(context), glyph: Icons.warning_amber_rounded),
         pill(
           t('My playlists'),
           () => go(Destination.local),

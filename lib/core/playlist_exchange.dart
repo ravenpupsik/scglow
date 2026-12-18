@@ -6,7 +6,12 @@ import 'package:path/path.dart' as p;
 import 'models.dart';
 
 typedef Entry = ({String title, String artist, String location});
-typedef MatchResult = ({List<Track> tracks, int missing, int duplicates});
+typedef MatchResult = ({
+  List<Track> tracks,
+  int missing,
+  int duplicates,
+  List<Entry> unmatched,
+});
 
 abstract final class PlaylistExchange {
   static const formats = ['m3u', 'csv', 'json'];
@@ -60,9 +65,10 @@ abstract final class PlaylistExchange {
           continue;
         }
         if (s.isEmpty || s.startsWith('#')) continue;
-        final parts = label.split(' - ');
+        final parts = (label.isEmpty ? p.basenameWithoutExtension(s) : label)
+            .split(' - ');
         list.add((
-          title: label.isEmpty ? p.basenameWithoutExtension(s) : parts.last,
+          title: parts.length > 1 ? parts.skip(1).join(' - ') : parts.first,
           artist: parts.length > 1 ? parts.first : '',
           location: s.contains('://') ? s : p.normalize(p.join(folder, s)),
         ));
@@ -122,7 +128,8 @@ abstract final class PlaylistExchange {
         names[name] = names.containsKey(name) ? null : t;
       }
     }
-    int missing = 0, duplicates = 0;
+    final unmatched = <Entry>[];
+    int duplicates = 0;
     final found = <int, Track>{};
     for (final e in entries) {
       final t =
@@ -131,7 +138,7 @@ abstract final class PlaylistExchange {
               ? key(e.title)
               : '${key(e.title)}\u0000${key(e.artist)}'];
       if (t == null) {
-        missing++;
+        unmatched.add(e);
       } else if (found.containsKey(t.id)) {
         duplicates++;
       } else {
@@ -140,7 +147,8 @@ abstract final class PlaylistExchange {
     }
     return (
       tracks: found.values.toList(),
-      missing: missing,
+      missing: unmatched.length,
+      unmatched: unmatched,
       duplicates: duplicates,
     );
   }

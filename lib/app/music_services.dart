@@ -49,17 +49,28 @@ const audioExtensions = {
   'wma',
   'aiff',
 };
-typedef SongFile = ({Track track, String path});
+typedef SongFile = ({Track track, String path, String stamp});
+const _covers = ['cover.jpg', 'folder.jpg', 'cover.png'];
+String _coverStamp(String directory) {
+  for (final name in _covers) {
+    final stat = File(p.join(directory, name)).statSync();
+    if (stat.type == FileSystemEntityType.file && stat.size < 16000000) {
+      return '$name-${stat.size}-${stat.modified.microsecondsSinceEpoch}';
+    }
+  }
+  return '';
+}
+
 Uint8List _image(String path) {
   final file = File(path);
-  for (final name in ['cover.jpg', 'folder.jpg', 'cover.png']) {
+  for (final name in _covers) {
     final f = File(p.join(file.parent.path, name));
     if (f.existsSync() && f.lengthSync() < 16000000) return f.readAsBytesSync();
   }
   return readMetadata(file, getImage: true).pictures.first.bytes;
 }
 
-Iterable<File> _walk(String root) sync* {
+Iterable<File> _walk(String root, Set<String> incomplete) sync* {
   final todo = [Directory(root)];
   while (todo.isNotEmpty) {
     try {
@@ -68,23 +79,58 @@ Iterable<File> _walk(String root) sync* {
         if (item is File) yield item;
       }
     } on FileSystemException {
+      incomplete.add(root);
       continue;
     }
   }
 }
 
-Map<int, SongFile> _scan(List<String> roots) {
+typedef _ScanInput = ({List<String> roots, Map<int, SongFile> previous});
+({
+  Map<int, SongFile> files,
+  Set<String> incomplete,
+  int reused,
+  List<Track> tracks,
+  Map<String, List<int>> folders,
+})
+_scan(_ScanInput input) {
   final files = <int, SongFile>{};
-  for (final dir in roots) {
-    try {
-      for (final f in _walk(dir)) {
+  final incomplete = <String>{};
+  final covers = <String, String>{};
+  final folders = <String, List<int>>{};
+  var reused = 0;
+  for (final dir in input.roots) {
+    final ids = folders[dir] = <int>[];
+    for (final f in _walk(dir, incomplete)) {
+      try {
         if (!audioExtensions.contains(
           p.extension(f.path).toLowerCase().replaceFirst('.', ''),
         )) {
           continue;
         }
         final id = fileId(f.path);
-        if (files.containsKey(id)) continue;
+        if (files.containsKey(id)) {
+          ids.add(id);
+          continue;
+        }
+        final stat = f.statSync();
+        if (stat.type != FileSystemEntityType.file) {
+          incomplete.add(dir);
+          continue;
+        }
+        final cover = covers.putIfAbsent(
+          f.parent.path,
+          () => _coverStamp(f.parent.path),
+        );
+        final stamp =
+            '${stat.size}-${stat.modified.microsecondsSinceEpoch}-$cover';
+        final old = input.previous[id];
+        ids.add(id);
+        if (old != null && old.stamp == stamp && old.path == f.path) {
+          files[id] = old;
+          reused++;
+          continue;
+        }
         final stem = p.basenameWithoutExtension(f.path);
         final split = stem.indexOf(' - ');
         var title = split > 0 ? stem.substring(split + 3) : stem,
@@ -92,11 +138,7 @@ Map<int, SongFile> _scan(List<String> roots) {
                 ? stem.substring(0, split)
                 : p.basename(f.parent.path);
         var ms = 0;
-        var hasArt = [
-          'cover.jpg',
-          'folder.jpg',
-          'cover.png',
-        ].any((n) => File(p.join(f.parent.path, n)).existsSync());
+        var hasArt = cover.isNotEmpty;
         try {
           final meta = readMetadata(f, getImage: !hasArt);
           hasArt = hasArt || meta.pictures.isNotEmpty;
@@ -109,21 +151,33 @@ Map<int, SongFile> _scan(List<String> roots) {
           /* Keep files without readable tags playable. */
         }
         files[id] = (
+          stamp: stamp,
           path: f.path,
           track: Track(
             id: id,
             title: title,
             artist: artist,
             durationMs: ms,
-            artworkUrl: hasArt ? 'local-art:$id' : null,
+            artworkUrl: hasArt ? 'local-art:$id?$stamp' : null,
           ),
         );
+      } on FileSystemException {
+        incomplete.add(dir);
       }
-    } on FileSystemException {
-      continue;
     }
   }
-  return files;
+  final titles = {
+    for (final e in files.entries) e.key: e.value.track.title.toLowerCase(),
+  };
+  final sorted = files.values.map((e) => e.track).toList()
+    ..sort((a, b) => titles[a.id]!.compareTo(titles[b.id]!));
+  return (
+    files: files,
+    incomplete: incomplete,
+    reused: reused,
+    tracks: sorted,
+    folders: folders,
+  );
 }
 
 class LocalMusicProvider implements MusicProvider {
@@ -131,6 +185,10 @@ class LocalMusicProvider implements MusicProvider {
   final JsonStore store;
   List<String> roots = [];
   Map<int, SongFile> files = {};
+  Set<String> incomplete = {};
+  int reused = 0;
+  Map<String, List<int>> _folders = {};
+  int? folderCount(String path) => _folders[path]?.length;
   Future<Uint8List> image(int id) async {
     final item = files[id];
     if (item == null) throw StateError('Missing artwork');
@@ -163,12 +221,20 @@ class LocalMusicProvider implements MusicProvider {
   Future<void> load() async {
     if (loaded) return;
     final data = await store.read('local_music', strict: true);
-    roots = List<String>.from(data?['roots'] ?? []);
+    final paths = _uniquePaths(List<String>.from(data?['roots'] ?? []));
+    final likes = <int, int>{};
     for (final e in (data?['likes'] as Map? ?? {}).entries) {
-      _liked[int.parse(e.key)] = e.value;
+      likes[int.parse(e.key)] = e.value;
     }
+    if (loaded) return;
+    roots = paths;
+    _liked.addAll(likes);
     loaded = true;
   }
+
+  List<String> _uniquePaths(List<String> paths) =>
+      {for (final path in paths) fileId(path): p.normalize(path)}.values
+          .toList();
 
   Future<void> persist() {
     final data = <String, dynamic>{
@@ -183,7 +249,7 @@ class LocalMusicProvider implements MusicProvider {
   Future<void> configure(List<String> paths) async {
     await load();
     final previous = roots;
-    roots = paths.toSet().toList();
+    roots = _uniquePaths(paths);
     try {
       await persist();
     } catch (_) {
@@ -194,20 +260,21 @@ class LocalMusicProvider implements MusicProvider {
 
   Future<void> scan() async {
     await load();
-    final paths = roots;
-    final result = await compute(_scan, paths);
-    if (identical(roots, paths)) {
-      files = result;
-      _tracks = null;
+    while (true) {
+      final paths = roots;
+      final result = await compute(_scan, (roots: paths, previous: files));
+      if (!identical(roots, paths)) continue;
+      files = result.files;
+      incomplete = result.incomplete;
+      reused = result.reused;
+      _folders = result.folders;
+      _tracks = result.tracks;
+      return;
     }
   }
 
-  List<Track>? _tracks;
-  List<Track> get tracks =>
-      _tracks ??= (files.values.map((e) => e.track).toList()
-        ..sort(
-          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-        ));
+  List<Track> _tracks = [];
+  List<Track> get tracks => _tracks;
   @override
   Future<ResolvedStream> resolveStream(
     Track track, {
@@ -240,6 +307,11 @@ class LocalMusicProvider implements MusicProvider {
     ],
   );
   Future<void> _set(int id, bool liked) async {
+    try {
+      await load();
+    } catch (_) {
+      throw const ScChanged('Could not read local likes');
+    }
     final old = _liked[id];
     if (liked) {
       _liked[id] = DateTime.now().millisecondsSinceEpoch;
@@ -267,10 +339,7 @@ class LocalMusicProvider implements MusicProvider {
     for (final root in roots) _folder(root),
   ];
   Playlist _folder(String root) {
-    final ids = files.entries
-        .where((e) => p.isWithin(root, e.value.path))
-        .map((e) => e.key)
-        .toList();
+    final ids = _folders[root] ?? const <int>[];
     return Playlist(
       id: fileId(root),
       title: p.basename(root),

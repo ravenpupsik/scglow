@@ -517,7 +517,9 @@ void main() {
       await settle(tester);
       await tester.tap(byLabel('Account'));
       await settle(tester);
-      expect(find.text('Tint from cover'), findsOneWidget);
+      final account = find.byType(AvatarMenu);
+      expect(find.descendant(of: account, matching: find.text('Settings')), findsOneWidget);
+      expect(find.descendant(of: account, matching: find.text('Tint from cover')), findsNothing);
       await shoot(tester, h, 'avatar_menu_$suffix');
       await tester.tap(find.text('Log out…'));
       await settle(tester);

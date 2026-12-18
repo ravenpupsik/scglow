@@ -39,6 +39,74 @@ Future<Directory> fixture() async {
 
 void main() {
   setUpAll(pv.loadFonts);
+  test(
+    'rescans reuse tags, notice cover changes and report offline folders',
+    () async {
+      final dir = await fixture();
+      addTearDown(() => dir.delete(recursive: true));
+      final provider = LocalMusicProvider(MemoryJsonStore());
+      final missing = p.join(dir.path, 'offline');
+      await provider.configure([dir.path, p.join(dir.path, '.'), missing]);
+      await provider.scan();
+      expect(provider.roots, hasLength(2));
+      expect(provider.incomplete, {missing});
+      expect(provider.folderCount(dir.path), 3);
+      await provider.scan();
+      expect(provider.reused, 3);
+      await File(provider.files.values.first.path).delete();
+      await Directory(missing).create();
+      await provider.scan();
+      expect(provider.incomplete, isEmpty);
+      expect(provider.reused, 2);
+      expect(provider.tracks, hasLength(2));
+      await File(p.join(dir.path, 'cover.jpg')).writeAsBytes([1, 2, 3]);
+      await provider.scan();
+      expect(provider.reused, 0);
+      expect(provider.tracks.first.artworkUrl, startsWith('local-art:'));
+    },
+  );
+
+  test('a folder change during a scan keeps the latest roots', () async {
+    final dir = await fixture();
+    addTearDown(() => dir.delete(recursive: true));
+    final provider = LocalMusicProvider(MemoryJsonStore());
+    await provider.configure([dir.path]);
+    final scan = provider.scan();
+    await provider.configure([]);
+    await scan;
+    expect(provider.files, isEmpty);
+  });
+
+  test(
+    'corrupt local likes do not load partial data or overwrite the store',
+    () async {
+      final store = MemoryJsonStore();
+      const bad = '{"roots":["first"],"likes":{"oops":1}}';
+      store.data['local_music'] = bad;
+      final provider = LocalMusicProvider(store);
+      await expectLater(provider.configure([]), throwsFormatException);
+      expect(provider.roots, isEmpty);
+      expect(store.data['local_music'], bad);
+    },
+  );
+
+  test('M3U keeps multi-part titles and exposes unmatched rows', () {
+    final entries = PlaylistExchange.decode(
+      '#EXTM3U\n#EXTINF:15,Studio - Harbor - Live\nold.wav\nStudio - Missing.wav',
+      'm3u',
+      '.',
+    );
+    final result = PlaylistExchange.match(entries, [
+      Track(
+        id: -1,
+        title: 'Harbor - Live',
+        artist: 'Studio',
+        durationMs: 15000,
+      ),
+    ], (_) => '');
+    expect(result.tracks.single.id, -1);
+    expect(result.unmatched.single.title, 'Missing');
+  });
   test('scan, local URI, timed lyrics, likes and missing files', () async {
     final dir = await fixture();
     addTearDown(() => dir.delete(recursive: true));
@@ -99,6 +167,9 @@ void main() {
       });
       await pv.settle(tester);
       expect(a.library.local, isTrue);
+      final before = a.library.sources.files.files;
+      await tester.runAsync(() => a.library.refreshOnFocus());
+      expect(a.library.sources.files.files, same(before));
       expect(a.library.likes, isEmpty);
       expect(find.text('Harbor'), findsWidgets);
       final track = a.library.allTracks.first;
@@ -114,7 +185,8 @@ void main() {
       await tester.tap(find.byType(Wordmark));
       await pv.settle(tester);
       expect(find.text('Playlist transfer'), findsOneWidget);
-      await pv.shoot(tester, h, 'services', prefix: 'v200_');
+      expect(find.text('Rescan'), findsOneWidget);
+      await pv.shoot(tester, h, 'services', prefix: 'v210_');
       await tester.tapAt(const Offset(8, 200));
       await pv.settle(tester);
       await tester.runAsync(
@@ -125,4 +197,22 @@ void main() {
       expect(a.library.likes.every((e) => !e.isLocal), isTrue);
     },
   );
+
+  testWidgets('a broken file library still allows returning to SoundCloud', (
+    tester,
+  ) async {
+    final h = await pv.boot(tester, ThemeMode.light);
+    final app = h.services;
+    final store = app.library.sources.files.store as MemoryJsonStore;
+    store.data['local_music'] = '{';
+    await tester.runAsync(() => app.switchSource(true));
+    await pv.settle(tester);
+    await tester.tap(find.byType(Wordmark));
+    await pv.settle(tester);
+    expect(find.text('Could not read folders'), findsOneWidget);
+    await tester.tap(find.text('SoundCloud'));
+    await pv.settle(tester);
+    expect(app.library.local, isFalse);
+    expect(store.data['local_music'], '{');
+  });
 }

@@ -42,8 +42,7 @@ Future<void> _run(List<String> args) async {
   runApp(ScglowApp(services: services));
   unawaited(services.window.init());
   try {
-    await startup;
-    await services.player.restore();
+    await (startup ?? services.player.restore());
   } catch (_) {}
   if (!files) unawaited(services.session.start());
 }

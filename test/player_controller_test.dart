@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,48 @@ PlayerController _player(FakeBackend backend,
 }
 
 void main() {
+  test('saving during a scan preserves the incoming source queue', () async {
+    final store = MemoryJsonStore();
+    final player = _player(FakeBackend(), store: store);
+    addTearDown(player.dispose);
+    await store.write('player_files', {
+      'queue': [track(-3).toJson()],
+      'positionMs': 12000,
+    });
+    player.selectSource(local: true);
+    await player.save();
+    await player.restore();
+    expect(player.current?.id, -3);
+    expect(player.position.value.inSeconds, 12);
+    await player.stop(preserve: true);
+    player.selectSource(local: false);
+    await player.restore();
+    expect(player.current, isNull);
+    expect(await store.read('player_files'), isNotNull);
+  });
+
+  test('a late stream cannot block playback after switching sources', () async {
+    final delayed = Completer<ResolvedStream>();
+    final backend = FakeBackend();
+    final player = PlayerController(
+      backend: backend,
+      onAuthProblem: (_, _) {},
+      resolveStream: (t, {bool preferProgressive = false}) async =>
+          t.id == 1 ? delayed.future : ResolvedStream(url: 'new', isPreview: false),
+    );
+    addTearDown(player.dispose);
+    final pending = player.playTracks([track(1)]);
+    expect(player.loading, isTrue);
+    await player.stop(preserve: true);
+    expect(player.loading, isFalse);
+    player.queue.setTracks([track(-2)]);
+    await player.togglePlay();
+    delayed.complete(ResolvedStream(url: 'old', isPreview: true));
+    await pending;
+    expect(backend.opened, ['new']);
+    expect(player.isPreview, isFalse);
+  });
+
   test('unplayable track is skipped, marked and dropped from the queue',
       () async {
     final backend = FakeBackend();

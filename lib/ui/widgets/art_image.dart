@@ -34,7 +34,7 @@ abstract final class ArtCache {
   static Future<Uint8List> load(String url) async {
     if(url.startsWith('local-art:')){
       await _slot();
-      try{return await localImage!(int.parse(url.substring(10)));}finally{_release();}
+      try{return await localImage!(int.parse(url.substring(10).split('?').first));}finally{_release();}
     }
     final d = dir;
     final name = sha1.convert(url.codeUnits).toString();

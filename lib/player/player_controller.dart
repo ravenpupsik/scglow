@@ -66,8 +66,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   static const stateName = 'player_v1';
-  bool localMode=false;
-  String get _stateKey=>localMode?'player_files':stateName;
+  String _stateKey = stateName;
+  bool _awaitingRestore = false;
+
+  void selectSource({required bool local}) {
+    _saveTimer?.cancel();
+    _stateKey = local ? 'player_files' : stateName;
+    _awaitingRestore = true;
+  }
 
   static const stalePause = Duration(minutes: 10);
 
@@ -411,10 +417,19 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> stop({bool preserve=false}) async {
     _request++;
+    _awaitingRestore = preserve;
+    _loading = false;
+    _loaded = false;
+    _isPreview = false;
+    _retried = false;
+    _pausedAt = _resolvedAt = _lastErrorAt = null;
+    _lastError = null;
+    _keepAt = _rawPosition = _openedAt = Duration.zero;
+    _lastSavedSecond = -1;
     await _backend.stop();
     await _controls?.clear();
-    queue.setTracks(const []);
-    _loaded = false;
+    queue.setTracks(const [], shuffle: false);
+    queue.repeat = LoopMode.off;
     _playing = false;
     position.value = Duration.zero;
     duration.value = Duration.zero;
@@ -569,7 +584,19 @@ class PlayerController extends ChangeNotifier {
       text.replaceAll(RegExp(r'https?://\S+'), '[url]'));
 
   Future<void> restore() async {
-    final data = await _store?.read(_stateKey);
+    final key = _stateKey;
+    final request = _request;
+    _awaitingRestore = true;
+    try {
+      final data = await _store?.read(key);
+      if (key != _stateKey || request != _request || !queue.isEmpty) return;
+      await _restoreSnapshot(data);
+    } finally {
+      if (key == _stateKey) _awaitingRestore = false;
+    }
+  }
+
+  Future<void> _restoreSnapshot(Map<String, dynamic>? data) async {
     if (data == null) return;
     try {
       final tracks = ((data['queue'] as List?) ?? const [])
@@ -623,6 +650,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> save() async {
     _saveTimer?.cancel();
+    // A focus change during a folder scan must not erase the saved queue.
+    if (_awaitingRestore && queue.isEmpty) return;
     final store = _store;
     if (store == null) return;
     if (queue.isEmpty) {

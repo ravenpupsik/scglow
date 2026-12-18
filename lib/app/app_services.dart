@@ -110,7 +110,7 @@ class AppServices {
       messages.dismiss();
       library.reset();
       library.sources.value=files?MusicSource.files:MusicSource.soundCloud;
-      player.localMode=files;
+      player.selectSource(local: files);
       nav.reset(home:files||startHome.value);
       if(files){
         nav.go(const BrowseRoute(Destination.files));
@@ -121,7 +121,7 @@ class AppServices {
         unawaited(session.start());
       }
       await prefs?.setBool('local_source',files);
-      if(!startup)await player.restore();
+      await player.restore();
     }finally{switching=false;}
   }
 
