@@ -73,7 +73,7 @@ class _Message extends StatelessWidget {
           Positioned(top: top + y, left: 0, right: 0, child: Center(child: child));
       final children = <Widget>[
         at(-9, Text('scglow', style: AgType.doto(44, c.ink))),
-        at(62, Text(context.tr('A personal SoundCloud client for the desktop.'),
+        at(62, Text(context.tr('Your music, in one place.'),
             style: AgType.ui(14, c.ink2))),
       ];
       if (kind == LoginKind.signIn) {
@@ -113,6 +113,9 @@ class _Message extends StatelessWidget {
                   onTap: onPrimary)),
         ]);
       }
+      children.add(at(kind==LoginKind.signIn?235:280,TextButton.icon(
+        icon:const Icon(Icons.folder_open_rounded),label:Text(context.tr('Local music')),
+        onPressed:()=>AppScope.of(context).switchSource(true))));
       return Stack(children: children);
     });
   }

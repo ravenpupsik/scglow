@@ -280,7 +280,7 @@ class Harness {
     backend = FakeBackend();
     final player = PlayerController(
       backend: backend,
-      resolveStream: api.resolveStream,
+      resolveStream: library.sources.resolve,
       onAuthProblem: (_, _) {},
       unavailableOf: library.unavailableOf,
       onUnavailable: library.markUnavailable,

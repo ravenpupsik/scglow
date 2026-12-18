@@ -12,6 +12,7 @@ import '../app/profile.dart';
 import '../app/studio.dart';
 import '../app/ui_state.dart';
 import 'motion.dart';
+import 'music_services.dart';
 import 'theme/tokens.dart';
 import 'strings.dart';
 
@@ -512,6 +513,11 @@ class _SettingsState extends State<SettingsCenter> {
     );
     add(0, 'Accent', palette('accent'), reset: () => setColor('accent', -1));
     flag(0,'Start on Home',app.startHome);
+    add(0,'Music services',TextButton.icon(icon:const Icon(Icons.library_music_outlined),label:Text(app.library.local?t('Local music'):'SoundCloud'),onPressed:(){
+      final root=Navigator.of(context).context;
+      Navigator.of(context).pop();
+      manageMusic(root);
+    }),compact:true);
     add(
       1,
       'Background',

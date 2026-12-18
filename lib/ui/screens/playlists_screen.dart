@@ -1,5 +1,6 @@
 import '../strings.dart';
 import '../organize.dart';
+import '../music_services.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -31,9 +32,9 @@ class PlaylistsScreen extends StatelessWidget {
         if (n == 0 && !lib.playlistsLoaded) {
           body = const SkeletonCard();
         } else if (n == 0) {
-          body = const EmptyMessage(
+          body = EmptyMessage(
             title: 'No playlists yet',
-            body: 'Playlists you make or like on SoundCloud will appear here.',
+            body: lib.local?'Add a music folder to get started.':'Playlists you make or like on SoundCloud will appear here.',
           );
         } else {
           body = Padding(
@@ -305,6 +306,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                     col.save();
                   },active:pinned),
                   if(has)actionIcon(context,Icons.library_add_outlined,'Add to playlist',()=>addToShelf(context,list,initial:pl.title)),
+                  if(has)actionIcon(context,Icons.file_download_outlined,'Export playlist',()=>exportPlaylist(context,pl.title,list)),
                   if(has)actionIcon(context,Icons.checklist_rounded,'Select tracks',()=>selection.value=true),
                   RefreshButton(
                     refreshing: app.library.refreshing,

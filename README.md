@@ -1,6 +1,6 @@
 # scglow
 
-A personal desktop SoundCloud client for Windows, built with Flutter.
+A personal music player for Windows, built with Flutter. Listen to local files or sign in to SoundCloud.
 
 > **Unofficial.** scglow is not affiliated with, endorsed by, or connected to SoundCloud. It uses SoundCloud's public web endpoints the way the website does, and they may change at any time.
 
@@ -13,8 +13,14 @@ A personal desktop SoundCloud client for Windows, built with Flutter.
 
 ## Features
 
+- Choose **Local music** on the sign-in screen to get started without an account. Click the scglow logo or open **Settings → Appearance → Music services** to switch sources. Switching stops playback. Each source has its own queue, likes, history and saved playlists. The last selected source opens on startup.
+- Select **Add folder** to scan subfolders for MP3, FLAC, WAV, OGG, Opus, M4A, AAC, WMA and AIFF files. Metadata support varies by format. Use Refresh after changing files. Removing a folder leaves the audio on disk. Tracks are identified by path, so moving files can break playlist references.
+- Local music uses embedded artwork or cover.jpg, folder.jpg and cover.png in the same directory. Put a UTF-8 .lrc or .txt file next to the song with the same base name to display lyrics in Focus.
+- Export Likes or a playlist as M3U, CSV or JSON. Exports can contain absolute file paths or public SoundCloud links. No audio or account credentials are exported. Import from **Music services** and review missing or repeated entries before saving. Matching uses the current library only. Add the relevant folders or load your SoundCloud library first.
+- For CSV, use comma-separated columns titled `title,artist,location`. For JSON, use an array of objects with the same fields. A matching location takes precedence over a unique title and artist. UTF-8 M3U and M3U8 support paths relative to the playlist.
+
 - Home brings together the current track, pinned playlists, recently played music, artists and recommendations. Likes remains the default start page. Turn on **Start on Home** in Settings to change it.
-- Press Ctrl+F to search your library as you type. Press Enter to search SoundCloud for tracks, artists or playlists, or paste a public SoundCloud link. Click an artist name to open their tracks.
+- Press Ctrl+F to search your library as you type. Press Enter to search the active source for tracks, artists or playlists. SoundCloud mode also accepts public SoundCloud links.
 - Create and organise local playlists in **My playlists**. Pin favourites, group playlists in folders or save tracks from a SoundCloud playlist. Open **Reorder tracks** to drag tracks into place and pick a track's artwork for the playlist cover. Edits stay on this computer and leave the SoundCloud originals intact.
 - Use Ctrl+click to select individual tracks or Shift+click to select a range, then add the selection to a playlist or the queue. Smart mixes update from likes and listening history.
 - History stores up to 1,000 plays and 10 recent search terms locally per account. Pause recording or clear both from **Home → History**.
@@ -59,6 +65,8 @@ The installer's `AppId` (in `installer\installer.iss`) must never change, or new
 The MSVC runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`) is copied next to `scglow.exe` by the CMake install step, so no VC++ Redistributable is needed.
 
 ## Build
+
+The available providers are local files and SoundCloud. The optional `tool/probe_musickit.ps1` smoke test checks that Apple's MusicKit JS v3 loads in a separate WebView2 profile after a Windows build. It does not authenticate or play music. Apple Music, Spotify and Yandex Music accounts are not connected in this build.
 
 Requirements: Windows 10/11, the [Flutter SDK](https://docs.flutter.dev/get-started/install/windows/desktop) (stable) with Visual Studio's "Desktop development with C++" workload.
 

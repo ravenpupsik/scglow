@@ -82,8 +82,8 @@ class _Root extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return ListenableBuilder(
-      listenable: app.session,
-      builder: (context, _) => switch (app.session.state) {
+      listenable: Listenable.merge([app.session,app.library.sources]),
+      builder: (context, _) => app.library.local?const _Main(key:ValueKey('files')):switch (app.session.state) {
         SessionState.loading => const WindowFrame(
             child: Column(children: [LoginBar()])),
         SessionState.signedOut => const LoginScreen(kind: LoginKind.signIn),
@@ -96,7 +96,7 @@ class _Root extends StatelessWidget {
 }
 
 class _Main extends StatelessWidget {
-  const _Main();
+  const _Main({super.key});
 
   @override
   Widget build(BuildContext context) {

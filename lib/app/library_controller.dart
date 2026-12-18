@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../core/errors.dart';
 import '../core/json_store.dart';
 import '../core/models.dart';
-import '../core/sc_api.dart';
+import '../core/music_provider.dart';
+import 'music_services.dart';
 import 'search_index.dart';
 import 'collection.dart';
 
@@ -13,20 +14,22 @@ enum LibraryStatus { empty, loading, ready }
 
 class LibraryController extends ChangeNotifier {
   LibraryController({
-    required ScApi api,
+    required MusicProvider api,
     required JsonStore store,
     required this.onAuthProblem,
     this.onError,
     this.pageDelay = const Duration(milliseconds: 400),
     DateTime Function()? clock,
-  })  : _api = api,
+  })  : sources = MusicServiceManager(api,store),
         _store = store,
         _clock = clock ?? DateTime.now;
 
   static const cacheName = 'library_v1';
 
-  final ScApi _api;
-  ScApi get catalog => _api;
+  final MusicServiceManager sources;
+  MusicProvider get _api => sources.active;
+  MusicProvider get catalog => sources.active;
+  bool get local => sources.local;
   late final collection = Collection(_store);
   List<Track>? _byDate;
   List<Track> get byDate => _byDate ??= sortLikes(_likes, LikesSort.dateLiked)
@@ -84,6 +87,7 @@ class LibraryController extends ChangeNotifier {
   bool isLiked(Track t) => likedIds.contains(t.id);
 
   Unavailable? unavailableOf(Track t) =>
+      t.isLocal && !sources.files.files.containsKey(t.id) ? Unavailable.removed :
       _runtimeUnavailable[t.id] ?? t.unavailable;
 
   bool isPreview(Track t) => unavailableOf(t) == null && t.isPreviewOnly;
@@ -147,6 +151,7 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<void> open(int userId) async {
+    if(local)return;
     if (_userId == userId && status != LibraryStatus.empty) {
       unawaited(refresh());
       return;
@@ -197,9 +202,42 @@ class LibraryController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refresh() => _refreshing ??= _refresh().whenComplete(() {
-        _refreshing = null;
-      });
+  Future<void> refresh() {
+    final gen=_generation;
+    return _refreshing ??= (local?_refreshFiles():_refresh()).whenComplete(() {
+      if(gen==_generation)_refreshing = null;
+    });
+  }
+
+  Future<void> openFiles() async {
+    _userId=0;
+    await collection.open(0);
+    if(local)await refresh();
+  }
+
+  Future<void> _refreshFiles()async{
+    final gen=_generation;
+    final provider=sources.files;
+    refreshing=true;
+    status=LibraryStatus.loading;
+    notifyListeners();
+    try{
+      await provider.scan();
+      final likes=await provider.trackLikes(0);
+      final lists=await provider.playlists(0);
+      if(gen!=_generation)return;
+      _tracks..clear()..addAll(provider.files.map((id,item)=>MapEntry(id,item.track)));
+      _runtimeUnavailable.clear();
+      _playlists=lists;
+      playlistsLoaded=true;
+      _setLikes(likes.items);
+      status=LibraryStatus.ready;
+    }catch(_){
+      if(gen==_generation){status=LibraryStatus.empty;onError?.call(const ScChanged('Local files'));}
+    }finally{
+      if(gen==_generation){refreshing=false;notifyListeners();}
+    }
+  }
 
   Future<void> refreshOnFocus() {
     if (_refreshing != null) return Future.value();
@@ -227,6 +265,7 @@ class LibraryController extends ChangeNotifier {
       var pages = 0;
       while ((first || next != null) && pages < 60) {
         if (!first) await Future<void>.delayed(pageDelay);
+        if(gen!=_generation)return;
         final page = await _api.trackLikes(uid, nextHref: next);
         if (gen != _generation) return;
         fresh.addAll(page.items);
@@ -245,6 +284,7 @@ class LibraryController extends ChangeNotifier {
       notifyListeners();
       await _saveCache();
 
+      if(gen!=_generation)return;
       final lists = await _api.playlists(uid);
       if (gen != _generation) return;
       final old = {for (final p in _playlists) p.id: p};
@@ -321,6 +361,8 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<bool> toggleLike(Track track) async {
+    if(track.isLocal!=local)return false;
+    final gen=_generation;
     final uid = _userId;
     if (uid == null) return false;
     final wasLiked = likedIds.contains(track.id);
@@ -334,6 +376,7 @@ class LibraryController extends ChangeNotifier {
       await _saveCache();
       return true;
     } on ScException catch (e) {
+      if(gen!=_generation)return false;
       _applyLike(track, wasLiked);
       if (e is ScAuthExpired) {
         onAuthProblem(wasLiked ? 'library.unlike' : 'library.like', e);
@@ -452,6 +495,7 @@ class LibraryController extends ChangeNotifier {
   }
 
   Future<void> _saveCache() async {
+    if(local)return;
     final uid = _userId;
     if (uid == null) return;
     final playlistIds = {for (final p in _playlists) ...p.trackIds};

@@ -10,6 +10,7 @@ import '../../platform/open_url.dart';
 import '../focus_view.dart';
 import '../motion.dart';
 import '../organize.dart';
+import '../music_services.dart';
 import '../strings.dart';
 import '../theme/tokens.dart';
 import '../widgets/art_image.dart';
@@ -29,6 +30,7 @@ class _DiscoveryState extends State<Discovery> {
   Collection get col => app.library.collection;
   AgColors get c => AgColors.of(context);
   String t(String label) => context.tr(label);
+  String get sourceName => app.library.local ? t('Local music') : 'SoundCloud';
   final selecting = ValueNotifier(false);
   bool initialized = false, busy = false, error = false, more = false;
   int generation = 0, offset = 0;
@@ -291,7 +293,11 @@ class _DiscoveryState extends State<Discovery> {
                     children: [
                       Expanded(
                         child: Text(
-                          t('Could not load SoundCloud'),
+                          t(
+                            app.library.local
+                                ? 'Could not read folders'
+                                : 'Could not load SoundCloud',
+                          ),
                           style: AgType.ui(12, c.muted),
                         ),
                       ),
@@ -557,6 +563,12 @@ class _DiscoveryState extends State<Discovery> {
                                     ? Icons.pause_rounded
                                     : Icons.play_arrow_rounded,
                               ),
+                            if (app.library.local)
+                              pill(
+                                t('Local music'),
+                                () => go(Destination.files),
+                                glyph: Icons.folder_open_rounded,
+                              ),
                             pill(
                               t('My playlists'),
                               () => go(Destination.local),
@@ -589,7 +601,9 @@ class _DiscoveryState extends State<Discovery> {
                 pill(
                   s.title,
                   () => app.nav.go(PlaylistRoute(s.id)),
-                  glyph: Icons.cloud_outlined,
+                  glyph: app.library.local
+                      ? Icons.folder_outlined
+                      : Icons.cloud_outlined,
                 ),
             ]),
           ],
@@ -928,6 +942,11 @@ class _DiscoveryState extends State<Discovery> {
       sub: t('Saved on this computer'),
       actions: [
         icon(
+          Icons.file_open_outlined,
+          'Import playlist',
+          () => importPlaylist(context),
+        ),
+        icon(
           Icons.auto_awesome_outlined,
           'Smart mixes',
           () => go(Destination.mixes),
@@ -1028,6 +1047,11 @@ class _DiscoveryState extends State<Discovery> {
       ].join('   ·   '),
       actions: [
         icon(
+          Icons.file_download_outlined,
+          'Export playlist',
+          tracks.isEmpty ? null : () => exportPlaylist(context, s.name, tracks),
+        ),
+        icon(
           s.pinned ? Icons.push_pin : Icons.push_pin_outlined,
           s.pinned ? 'Unpin' : 'Pin',
           () {
@@ -1077,6 +1101,57 @@ class _DiscoveryState extends State<Discovery> {
     );
   }
 
+  Widget filesPage() {
+    final lib = app.library;
+    final files = lib.sources.files;
+    final actions = [
+      icon(Icons.refresh, 'Refresh', lib.refreshing ? null : lib.refresh),
+      icon(
+        Icons.file_open_outlined,
+        'Import playlist',
+        lib.refreshing ? null : () => importPlaylist(context),
+      ),
+      pill(
+        t('Music services'),
+        () => manageMusic(context),
+        glyph: Icons.tune_rounded,
+      ),
+    ];
+    if (lib.refreshing) {
+      return page(
+        t('Local music'),
+        const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (files.files.isEmpty) {
+      return page(
+        t('Local music'),
+        empty(
+          'Add a music folder to get started.',
+          action: pill(
+            t('Add folder'),
+            () => manageMusic(context),
+            active: true,
+            glyph: Icons.create_new_folder_outlined,
+          ),
+        ),
+        actions: actions,
+      );
+    }
+    return tracksPage(
+      t('Local music'),
+      files.tracks,
+      actions: actions,
+      before: [
+        pill(
+          t('My playlists'),
+          () => go(Destination.local),
+          glyph: Icons.library_music_outlined,
+        ),
+      ],
+    );
+  }
+
   Widget discover() {
     final filters = <Widget>[
       if (!r.name.startsWith('https://'))
@@ -1095,7 +1170,7 @@ class _DiscoveryState extends State<Discovery> {
       return tracksPage(
         r.name,
         unique(rows.whereType<Track>()),
-        sub: 'SoundCloud',
+        sub: sourceName,
         before: filters,
       );
     }
@@ -1108,7 +1183,7 @@ class _DiscoveryState extends State<Discovery> {
             switch (obj) {
               ScUser u => row(
                 u.username,
-                'SoundCloud',
+                sourceName,
                 () => go(
                   Destination.artist,
                   id: u.id,
@@ -1135,7 +1210,7 @@ class _DiscoveryState extends State<Discovery> {
           if (more && !busy) pill(t('Load more'), () => load(append: true)),
         ],
       ),
-      sub: 'SoundCloud',
+      sub: sourceName,
       tools: strip(filters),
     );
   }
@@ -1144,6 +1219,7 @@ class _DiscoveryState extends State<Discovery> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([col, app.library]),
     builder: (ctx, _) => switch (r.page) {
+      Destination.files => filesPage(),
       Destination.home => home(),
       Destination.history => history(),
       Destination.mixes => mixes(),
@@ -1159,7 +1235,7 @@ class _DiscoveryState extends State<Discovery> {
         r.name,
         unique(rows.whereType<Track>()),
         art: r.art,
-        sub: 'SoundCloud',
+        sub: sourceName,
       ),
       Destination.artist => tracksPage(
         r.name,

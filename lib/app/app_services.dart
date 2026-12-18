@@ -23,6 +23,7 @@ import '../player/player_controller.dart';
 import '../ui/cover_scene.dart' show WaveformCache;
 import '../ui/widgets/art_image.dart';
 import 'library_controller.dart';
+import 'music_services.dart';
 import 'lyrics_controller.dart';
 import 'update_controller.dart';
 import 'session_controller.dart';
@@ -94,6 +95,35 @@ class AppServices {
   late final PulseController pulse = PulseController(prefs);
   late final ReduceMotion reduceMotion = ReduceMotion(prefs);
   final Messages messages = Messages();
+  bool switching=false;
+  Future<void> switchSource(bool files,{bool startup=false})async{
+    if(switching||files==library.local)return;
+    switching=true;
+    try{
+      if(!startup){
+        await player.save();
+        await player.stop(preserve:true);
+        await library.collection.saved;
+      }
+      panel.close();
+      focus.exit();
+      messages.dismiss();
+      library.reset();
+      library.sources.value=files?MusicSource.files:MusicSource.soundCloud;
+      player.localMode=files;
+      nav.reset(home:files||startHome.value);
+      if(files){
+        nav.go(const BrowseRoute(Destination.files));
+        await library.openFiles();
+      }else if(session.state==SessionState.ready&&session.user!=null){
+        await library.open(session.user!.id);
+      }else{
+        unawaited(session.start());
+      }
+      await prefs?.setBool('local_source',files);
+      if(!startup)await player.restore();
+    }finally{switching=false;}
+  }
 
   final UpdateController updates;
 
@@ -119,6 +149,7 @@ class AppServices {
   }
 
   void wire() {
+    lyrics.localLyrics=library.sources.files.lyrics;
     if(startHome.value) nav.reset(home:true);
     player.onStarted = (track)=>library.collection.listen(track);
     library.collection.addListener(() {
@@ -129,6 +160,7 @@ class AppServices {
       }
     });
     details.onResolved = (track) {
+      if(track.isLocal!=library.local)return;
       final stored = library.remember(track);
       player.adopt(stored);
     };
@@ -157,6 +189,7 @@ class AppServices {
     var lastState = session.state;
     int? lastUser;
     session.addListener(() {
+      if(library.local)return;
       final state = session.state;
       final uid = session.user?.id;
       if (state == SessionState.ready && uid != null &&
@@ -232,13 +265,15 @@ class AppServices {
         unawaited(library.refreshOnFocus());
       }
     };
-    window.onShown = () =>
-        unawaited(session.renewFromWeb('window shown', throttled: true));
+    window.onShown = () {
+      if(!library.local)unawaited(session.renewFromWeb('window shown', throttled: true));
+    };
     window.active.addListener(() {
       if (!window.active.value) unawaited(player.save());
     });
     window.beforeQuit = () async {
       await library.collection.saved;
+      await library.sources.files.saved;
       await player.save();
       await player.pause();
       await player.shutdown();
@@ -287,9 +322,10 @@ class AppServices {
       onError: (e) => message(friendlyError(e)),
     );
     library.sort = SortPrefs.read(prefs);
+    ArtCache.localImage=library.sources.files.image;
     final player = PlayerController(
       backend: MediaKitBackend(),
-      resolveStream: api.resolveStream,
+      resolveStream: library.sources.resolve,
       mediaControls: MediaControls(),
       onAuthProblem: session.reportAuthProblem,
       unavailableOf: library.unavailableOf,
@@ -332,6 +368,7 @@ class AppServices {
         return null;
       }),
       waveformUrlOf: (t) {
+        if(t.isLocal)return Future.value();
         final known = library.trackById(t.id)?.waveformUrl;
         if (known != null) return Future.value(known);
         return waveformUrls[t.id] ??= api

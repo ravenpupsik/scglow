@@ -1,5 +1,6 @@
 import '../strings.dart';
 import '../organize.dart';
+import '../music_services.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -102,7 +103,7 @@ class _LikesScreenState extends State<LikesScreen> {
             !lib.refreshing) {
           body = const EmptyMessage(
             title: 'No likes yet',
-            body: 'Like tracks on SoundCloud — they will appear here.',
+            body: 'Like tracks to see them here.',
           );
         } else {
           body = TrackListView(
@@ -126,7 +127,7 @@ class _LikesScreenState extends State<LikesScreen> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  if(searching)GlassChip(label:'SoundCloud',onTap:()=>app.nav.go(BrowseRoute(Destination.discover,name:widget.query.trim())))
+                  if(searching)GlassChip(label:lib.local?'Local music':'SoundCloud',onTap:()=>app.nav.go(BrowseRoute(Destination.discover,name:widget.query.trim())))
                   else RefreshButton(
                     size: Dp.libraryControlH,
                     refreshing: lib.refreshing,
@@ -139,6 +140,7 @@ class _LikesScreenState extends State<LikesScreen> {
                         : () => app.player.playTracks(tracks, shuffle: false),
                   ),
                   if(tracks.isNotEmpty)actionIcon(context,Icons.checklist_rounded,'Select tracks',()=>selection.value=true),
+                  if(!searching&&tracks.isNotEmpty)actionIcon(context,Icons.file_download_outlined,'Export playlist',()=>exportPlaylist(context,context.tr('Likes'),tracks)),
                   if(!searching)GlassChip(
                     label: 'Shuffle',
                     height: Dp.libraryControlH,

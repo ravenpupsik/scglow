@@ -9,6 +9,8 @@ class LyricsController extends ChangeNotifier {
   LyricsController(this._repository);
 
   final LyricsRepository? _repository;
+  Future<TrackLyrics?> Function(int id)? localLyrics;
+  int? _localId;
   LyricsTrackKey? _key;
   TrackLyrics? _lyrics;
   bool _requested = false;
@@ -19,17 +21,26 @@ class LyricsController extends ChangeNotifier {
 
   void sync(Track? track) {
     final repository = _repository;
-    if (repository == null) return;
-    final key = track == null ? null : LyricsRepository.keyOf(track);
-    if (_key == key) return;
+    final localId = track?.isLocal == true ? track!.id : null;
+    if (repository == null && localId == null && _localId == null) return;
+    final key = track == null || track.isLocal
+        ? null
+        : LyricsRepository.keyOf(track);
+    if (_key == key && _localId == localId) return;
+    _localId = localId;
     _key = key;
     final generation = ++_generation;
     _lyrics = null;
-    if (key == null) _requested = false;
+    if (track == null) _requested = false;
     notifyListeners();
-    if (key == null) return;
+    final pending = localId != null
+        ? localLyrics?.call(localId)
+        : key == null
+        ? null
+        : repository?.load(key);
+    if (pending == null) return;
     unawaited(
-      repository.load(key).then((lyrics) {
+      pending.then((lyrics) {
         if (generation != _generation || lyrics == null) return;
         _lyrics = lyrics;
         notifyListeners();

@@ -32,6 +32,11 @@ class TrackDetailsController extends ChangeNotifier {
     if (existing != null) return existing;
     final d = TrackDetails(_resolved[track.id] ?? track);
     _cache[track.id] = d;
+    if(track.isLocal){
+      d.comments=const [];
+      d.related=const [];
+      return d;
+    }
     _load(d);
     return d;
   }
@@ -45,7 +50,7 @@ class TrackDetailsController extends ChangeNotifier {
   }
 
   bool _incomplete(Track t) =>
-      t.isStub || t.title.isEmpty || t.countsMissing;
+      !t.isLocal && (t.isStub || t.title.isEmpty || t.countsMissing);
 
   // One GET tracks/{id} per id for a stub or for hidden counts.
   // Lists must not call this.

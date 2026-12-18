@@ -8,8 +8,9 @@ import 'client_id_provider.dart';
 import 'diag_log.dart';
 import 'errors.dart';
 import 'models.dart';
+import 'music_provider.dart';
 
-class ScApi {
+class ScApi implements MusicProvider {
   ScApi({
     required http.Client client,
     required ClientIdProvider clientId,
@@ -43,6 +44,7 @@ class ScApi {
     return _parse(() => ScUser.fromJson(json as Map<String, dynamic>));
   }
 
+  @override
   Future<List<Object>> discover(String query, String kind,{int offset=0}) async {
     final link=Uri.tryParse(query);
     if(link!=null && link.scheme=='https' && {'soundcloud.com','www.soundcloud.com','m.soundcloud.com'}.contains(link.host)){
@@ -69,6 +71,7 @@ class ScApi {
       }]);
   }
 
+  @override
   Future<List<Track>> artistTracks(int id,String? url,{int offset=0})async{
     if(id==0){
       if(url==null || Uri.tryParse(url)?.host!='soundcloud.com')return [];
@@ -80,6 +83,7 @@ class ScApi {
     return _parse(()=>[for(final m in ((data as Map)['collection'] as List).whereType<Map<String,dynamic>>())Track.fromJson(m)]);
   }
 
+  @override
   Future<LikesPage> trackLikes(int userId,
       {String? nextHref, int limit = 100}) async {
     final uri = nextHref != null
@@ -102,6 +106,7 @@ class ScApi {
     });
   }
 
+  @override
   Future<List<Playlist>> playlists(int userId) async {
     final out = <int, Playlist>{};
     Future<void> collect(String path, Playlist? Function(Map) pick) async {
@@ -139,6 +144,7 @@ class ScApi {
     return out.values.toList();
   }
 
+  @override
   Future<PlaylistPage> playlist(int id) async {
     final json = await _getJson(Uri.parse('$_base/playlists/$id'));
     final (pl, raw) = _parse(() {
@@ -182,6 +188,7 @@ class ScApi {
     return _parse(() => Track.fromJson(json as Map<String, dynamic>));
   }
 
+  @override
   Future<List<Track>> related(int trackId, {int limit = 20}) async {
     final json = await _getJson(Uri.parse('$_base/tracks/$trackId/related')
         .replace(queryParameters: {'limit': '$limit'}));
@@ -222,9 +229,11 @@ class ScApi {
     return [...timed, ...out.where((c) => c.atMs == null)];
   }
 
+  @override
   Future<void> like(int userId, int trackId) =>
       _write('PUT', Uri.parse('$_base/users/$userId/track_likes/$trackId'));
 
+  @override
   Future<void> unlike(int userId, int trackId) =>
       _write('DELETE', Uri.parse('$_base/users/$userId/track_likes/$trackId'));
 
@@ -234,6 +243,7 @@ class ScApi {
     return _parse(() => Track.fromJson(json as Map<String, dynamic>));
   }
 
+  @override
   Future<ResolvedStream> resolveStream(Track track,
       {bool preferProgressive = false}) async {
     var t = track;

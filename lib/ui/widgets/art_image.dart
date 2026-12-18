@@ -26,11 +26,16 @@ abstract final class ArtCache {
   static http.Client client = http.Client();
 
   static ImageProvider Function(String url)? override;
+  static Future<Uint8List> Function(int id)? localImage;
 
   static int _active = 0;
   static final _waiting = <Completer<void>>[];
 
   static Future<Uint8List> load(String url) async {
+    if(url.startsWith('local-art:')){
+      await _slot();
+      try{return await localImage!(int.parse(url.substring(10)));}finally{_release();}
+    }
     final d = dir;
     final name = sha1.convert(url.codeUnits).toString();
     final file = d == null ? null : File('${d.path}${Platform.pathSeparator}$name');

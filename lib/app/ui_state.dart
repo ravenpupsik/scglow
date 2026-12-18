@@ -9,6 +9,7 @@ import 'search_index.dart';
 enum Section { likes, playlists, queue, home }
 
 enum Destination {
+  files,
   home,
   history,
   artist,

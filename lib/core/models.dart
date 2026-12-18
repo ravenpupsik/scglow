@@ -87,6 +87,7 @@ enum Unavailable {
 }
 
 class Track {
+  bool get isLocal => id < 0;
   const Track({
     required this.id,
     required this.title,

@@ -13,8 +13,10 @@ import 'selftest.dart';
 import 'ui/app_root.dart';
 
 void main(List<String> args) {
-  runZonedGuarded(() => _run(args),
-      (error, stack) => DiagLog.error('zone', error, stack));
+  runZonedGuarded(
+    () => _run(args),
+    (error, stack) => DiagLog.error('zone', error, stack),
+  );
 }
 
 Future<void> _run(List<String> args) async {
@@ -35,10 +37,13 @@ Future<void> _run(List<String> args) async {
   }
   final prefs = await SharedPreferences.getInstance();
   final services = await AppServices.create(prefs);
-  try {
-    await services.player.restore();
-  } catch (_) {}
+  final files = prefs.getBool('local_source') == true;
+  final startup = files ? services.switchSource(true, startup: true) : null;
   runApp(ScglowApp(services: services));
   unawaited(services.window.init());
-  unawaited(services.session.start());
+  try {
+    await startup;
+    await services.player.restore();
+  } catch (_) {}
+  if (!files) unawaited(services.session.start());
 }

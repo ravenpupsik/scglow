@@ -66,6 +66,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   static const stateName = 'player_v1';
+  bool localMode=false;
+  String get _stateKey=>localMode?'player_files':stateName;
 
   static const stalePause = Duration(minutes: 10);
 
@@ -407,7 +409,7 @@ class PlayerController extends ChangeNotifier {
     return true;
   }
 
-  Future<void> stop() async {
+  Future<void> stop({bool preserve=false}) async {
     _request++;
     await _backend.stop();
     await _controls?.clear();
@@ -416,7 +418,9 @@ class PlayerController extends ChangeNotifier {
     _playing = false;
     position.value = Duration.zero;
     duration.value = Duration.zero;
-    await _store?.delete(stateName);
+    _saveTimer?.cancel();
+    _setResume(null,null);
+    if(!preserve)await _store?.delete(_stateKey);
     notifyListeners();
   }
 
@@ -565,7 +569,7 @@ class PlayerController extends ChangeNotifier {
       text.replaceAll(RegExp(r'https?://\S+'), '[url]'));
 
   Future<void> restore() async {
-    final data = await _store?.read(stateName);
+    final data = await _store?.read(_stateKey);
     if (data == null) return;
     try {
       final tracks = ((data['queue'] as List?) ?? const [])
@@ -622,10 +626,10 @@ class PlayerController extends ChangeNotifier {
     final store = _store;
     if (store == null) return;
     if (queue.isEmpty) {
-      await store.delete(stateName);
+      await store.delete(_stateKey);
       return;
     }
-    await store.write(stateName, snapshot());
+    await store.write(_stateKey, snapshot());
   }
 
   Future<void> shutdown() async {

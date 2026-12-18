@@ -1,5 +1,6 @@
 import 'strings.dart';
 import 'settings.dart';
+import 'music_services.dart';
 import '../app/profile.dart';
 
 import 'package:flutter/material.dart';
@@ -68,7 +69,7 @@ class TopBar extends StatelessWidget {
                   bottom: 0,
                   child: FocusChrome(
                     layer: FocusChromeLayer.brand,
-                    child: IgnorePointer(child: Center(child: Wordmark())),
+                    child: Center(child: _SourceSwitch()),
                   ),
                 ),
               Positioned(
@@ -110,6 +111,19 @@ class TopBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SourceSwitch extends StatelessWidget{
+ const _SourceSwitch();
+ @override
+ Widget build(BuildContext context){
+ final local=AppScope.of(context).library.local;
+ final c=AgColors.of(context);
+ return Interactive(semanticLabel:'Music services',onTap:()=>manageMusic(context),builder:(ctx,s)=>FocusRing(show:s.focused,child:Row(mainAxisSize:MainAxisSize.min,children:[
+ const Wordmark(),const SizedBox(width:8),
+ Icon(local?Icons.folder_open_rounded:Icons.cloud_outlined,size:16,color:s.hovered?c.ink:c.ink2),
+ Icon(Icons.expand_more_rounded,size:14,color:c.ink2)])));
+ }
 }
 
 class Wordmark extends StatelessWidget {
@@ -440,6 +454,7 @@ class AvatarButton extends StatelessWidget {
       items: const [AvatarMenu()],
     );
     if (!context.mounted) return;
+    if(choice=='services')return manageMusic(context);
     if (choice == 'settings') showSettings(context);
     if (choice == 'logout') await confirmLogout(context);
     if (choice == 'update' && context.mounted) await showUpdateDialog(context);
@@ -465,6 +480,7 @@ class AvatarButton extends StatelessWidget {
           child: ListenableBuilder(
             listenable: app.session,
             builder: (context, _) {
+              if(app.library.local)return Icon(Icons.library_music_rounded,size:17,color:c.ink);
               final user = app.session.user;
               final url = user?.avatarUrl;
               if (!isDefaultArt(url)) {
@@ -500,7 +516,7 @@ class AvatarMenu extends PopupMenuEntry<String> {
 
   static const width = 238.0;
   @override
-  double get height => 2 * 8 + 42 + 32 + 2 * 9 + 3 * 36;
+  double get height => 2 * 8 + 42 + 32 + 2 * 9 + 4 * 36;
   @override
   bool represents(String? value) =>
       const {'settings', 'update', 'logout'}.contains(value);
@@ -560,7 +576,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
                 children: [
                   Expanded(
                     child: Text(
-                      app.session.user?.username ?? context.tr('Account'),
+                      app.library.local?context.tr('Local music'):app.session.user?.username ?? context.tr('Account'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AgType.ui(14, c.ink, weight: 650),
@@ -632,6 +648,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
           ),
           divider,
           action('settings', Icons.settings_outlined, 'Settings'),
+          action('services', Icons.library_music_outlined, 'Music services'),
           ListenableBuilder(
             listenable: app.updates,
             builder: (context, _) => action(
@@ -643,7 +660,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
             ),
           ),
           divider,
-          action('logout', Icons.logout_rounded, 'Log out…'),
+          if(!app.library.local)action('logout', Icons.logout_rounded, 'Log out…'),
         ],
       ),
     );
