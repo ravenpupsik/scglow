@@ -106,6 +106,7 @@ class TrackRow extends StatelessWidget {
     this.handle,
     this.onTap,
     this.onLike,
+    this.onRemove,
     this.forceHover = false,
     this.libraryStyle = false,
     this.selected = false,
@@ -124,6 +125,7 @@ class TrackRow extends StatelessWidget {
   final Widget? handle;
   final VoidCallback? onTap;
   final VoidCallback? onLike;
+  final VoidCallback? onRemove;
   final bool forceHover;
   final bool libraryStyle;
   final bool selected,selecting;
@@ -271,6 +273,20 @@ class TrackRow extends StatelessWidget {
             HoverTip(show: hovered, text: unavailable!.label, child: label)
           else
             label,
+        ],
+        if (onRemove != null) ...[
+          const SizedBox(width: 10),
+          Tooltip(
+            message: context.tr('Remove from queue'),
+            child: IconButton(
+              icon: const Icon(Icons.close_rounded, size: 16),
+              color: hovered ? c.ink : c.muted,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              padding: EdgeInsets.zero,
+              onPressed: onRemove,
+            ),
+          ),
         ],
         const SizedBox(width: RowGeo.right),
       ],

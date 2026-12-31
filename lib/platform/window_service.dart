@@ -121,15 +121,18 @@ class WindowService with WindowListener {
 
 class TrayService {
   TrayService({this.onAction}) {
-    _channel.setMethodCallHandler((call) async {
+    channel.setMethodCallHandler((call) async {
       if (call.method == 'action' && call.arguments is String) {
         onAction?.call(call.arguments as String);
+      } else {
+        onPopup?.call(call);
       }
       return null;
     });
   }
 
-  static const _channel = MethodChannel('scglow/tray');
+  static const channel = MethodChannel('scglow/tray');
+  void Function(MethodCall)? onPopup;
 
   void Function(String action)? onAction;
 
@@ -146,7 +149,7 @@ class TrayService {
     if (key == _last) return;
     _last = key;
     try {
-      await _channel.invokeMethod<void>('update', {
+      await channel.invokeMethod<void>('update', {
         'playing': playing,
         'russian': russian,
         'hasTrack': hasTrack,

@@ -136,11 +136,28 @@ class LibraryController extends ChangeNotifier {
 
   SearchIndex get index => _index ??= SearchIndex([
         for (final like in sortLikes(_likes, LikesSort.dateLiked)) like.track,
+        if (local) ..._tracks.values,
         for (final p in _playlists) ...?playlistTracks(p.id),
       ]);
 
+  Iterable<Track> quickMatches(String query, {int limit = 12}) sync* {
+    final seen = <int>{};
+    for (final track in index.matches(query).followedBy(collection.searchMatches(query))) {
+      if (unavailableOf(track) != null || !seen.add(track.id)) continue;
+      yield track;
+      if (seen.length == limit) break;
+    }
+  }
+
   List<Track> search(String query) {
     if (query.trim().isEmpty) return const [];
+    final results = _searchLiteral(query);
+    if (results.isNotEmpty) return results;
+    final other = SearchIndex.otherLayout(query);
+    return other == query.trim().toLowerCase() ? results : _searchLiteral(other);
+  }
+
+  List<Track> _searchLiteral(String query) {
     final results = index.search(query);
     final seen = results.map((t) => t.id).toSet();
     results.addAll(collection.searchTracks(query).where((t) => seen.add(t.id)));

@@ -75,8 +75,10 @@ class Collection extends ChangeNotifier {
   final queries = <String>[];
   final _tracks = <int, Track>{};
   SearchIndex? _index;
-  List<Track> searchTracks(String query) =>
-      (_index ??= SearchIndex(_tracks.values)).search(query);
+  Iterable<Track> searchMatches(String query) sync* {
+    yield* (_index ??= SearchIndex(_tracks.values)).matches(query);
+  }
+  List<Track> searchTracks(String query) => searchMatches(query).toList();
   bool recording = true;
   bool failed = false;
   int? _uid;

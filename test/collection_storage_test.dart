@@ -7,6 +7,31 @@ import 'package:scglow/core/json_store.dart';
 
 void main() {
   test(
+    'overlapping saves, reads and deletes follow invocation order',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('scglow-save-');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = FileJsonStore(dir);
+      final saves = [
+        for (var i = 0; i < 12; i++) store.write('player', {'i': i}),
+      ];
+      final beforeDelete = store.read('player');
+      final removed = store.delete('player');
+      final afterDelete = store.read('player');
+      await Future.wait(saves);
+      expect(await beforeDelete, {'i': 11});
+      await removed;
+      expect(await afterDelete, isNull);
+      await expectLater(
+        store.write('player', {'bad': Object()}),
+        throwsA(isA<JsonUnsupportedObjectError>()),
+      );
+      await store.write('player', {'ok': true});
+      expect(await store.read('player'), {'ok': true});
+    },
+  );
+
+  test(
     'a damaged collection cannot be overwritten by subsequent activity',
     () async {
       final dir = await Directory.systemTemp.createTemp('scglow-collection-');

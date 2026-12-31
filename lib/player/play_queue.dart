@@ -64,9 +64,19 @@ class PlayQueue {
       final saved = _unshuffled;
       _unshuffled = null;
       if (saved != null) {
-        final remaining = rest.map((t) => t.id).toSet();
-        final ordered = saved.where((t) => remaining.remove(t.id)).toList();
-        ordered.addAll(rest.where((t) => remaining.contains(t.id)));
+        // Count occurrences. A queued encore must survive a shuffle cycle.
+        final remaining = <int, int>{};
+        for (final t in rest) {
+          remaining[t.id] = (remaining[t.id] ?? 0) + 1;
+        }
+        bool take(Track t) {
+          final count = remaining[t.id] ?? 0;
+          if (count == 0) return false;
+          remaining[t.id] = count - 1;
+          return true;
+        }
+        final ordered = saved.where(take).toList();
+        ordered.addAll(rest.where(take));
         _items = [...head, ...ordered];
       }
     }
@@ -111,8 +121,27 @@ class PlayQueue {
     return removed;
   }
 
+  // Undo only in this queue, before playback has passed the removed slot.
+  bool Function()? removeUpcoming(int offset) {
+    final at = _index + 1 + offset;
+    if (offset < 0 || at >= length) return null;
+    final items = _items;
+    final removed = items.removeAt(at);
+    final next = at < length ? items[at].id : null;
+    var restored = false;
+    return () {
+      if (restored || !identical(items, _items) || at <= _index ||
+          at > length || (at < length ? items[at].id : null) != next) {
+        return false;
+      }
+      items.insert(at, removed);
+      restored = true;
+      return true;
+    };
+  }
+
   void restoreUpNext(List<Track> tracks) {
-    final present = _items.map((t) => t.id).toSet();
+    final present = upNext.map((t) => t.id).toSet();
     _items = [..._items, ...tracks.where((t) => !present.contains(t.id))];
   }
 
@@ -144,7 +173,7 @@ class PlayQueue {
   }
 
   bool remove(int trackId) {
-    final i = _items.indexWhere((t) => t.id == trackId);
+    final i = current?.id == trackId ? _index : _items.indexWhere((t) => t.id == trackId);
     if (i < 0) return false;
     _items.removeAt(i);
     final wasCurrent = i == _index;

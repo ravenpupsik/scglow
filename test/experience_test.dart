@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -119,6 +120,13 @@ void main() {
     await tester.tap(find.text('After hours'));
     await pv.settle(tester);
     expect(h.services.studio['visual'], 2);
+    await tester.tap(find.byIcon(Icons.edit_outlined).first);
+    await pv.settle(tester);
+    await tester.enterText(find.byType(TextFormField), 'AFTER HOURS');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await pv.settle(tester);
+    expect(find.text('AFTER HOURS'), findsOneWidget);
   });
 
   testWidgets(
@@ -188,6 +196,37 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await pv.settle(tester);
     expect(find.text('Орбита'), findsOneWidget);
+  });
+
+  testWidgets('Focus tools stay visible while hovered or keyboard focused', (
+    tester,
+  ) async {
+    final h = await pv.boot(tester, ThemeMode.dark);
+    await tester.runAsync(() => h.playHarbor());
+    h.services.focus.enter();
+    await pv.settle(tester);
+    final tools = find.byType(FocusTools);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(tools));
+    await tester.pump(const Duration(seconds: 5));
+    await pv.settle(tester);
+    expect(tools, findsOneWidget);
+    final icon = find.descendant(of: tools, matching: find.byType(Icon)).first;
+    Focus.of(tester.element(icon)).requestFocus();
+    await tester.pump();
+    await mouse.moveTo(const Offset(32, 200));
+    await tester.pump(const Duration(seconds: 5));
+    await pv.settle(tester);
+    expect(tools, findsOneWidget);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await pv.settle(tester);
+    expect(tools, findsNothing);
+    await mouse.removePointer();
+    h.services.focus.exit();
+    await pv.settle(tester);
   });
 
   testWidgets('Focus tools, live meter, reduced motion and pinned controls', (

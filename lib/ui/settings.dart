@@ -232,7 +232,9 @@ class _SettingsState extends State<SettingsCenter> {
         builder: (ctx, update) {
           final valid =
               draft.isNotEmpty &&
-              !rows.keys.any((k) => k.toLowerCase() == draft.toLowerCase());
+              !rows.keys.any(
+                (k) => k != old && k.toLowerCase() == draft.toLowerCase(),
+              );
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [

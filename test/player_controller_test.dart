@@ -35,6 +35,33 @@ PlayerController _player(FakeBackend backend,
 }
 
 void main() {
+  test('a restored bookmark in the final seconds seeks to its exact time', () async {
+    final store = MemoryJsonStore();
+    final backend = FakeBackend();
+    final player = _player(backend, store:store);
+    addTearDown(player.dispose);
+    final song = track(3,ms:90000);
+    await store.write(PlayerController.stateName, {'queue':[song.toJson()]});
+    await player.restore();
+    await player.playMoment(song,const Duration(seconds:87));
+    expect(backend.seeks.single.inSeconds,87);
+    expect(player.position.value.inSeconds,87);
+    expect(player.snapshot()['positionMs'],87000);
+  });
+
+  test('a bookmark outside the queue keeps upcoming tracks and never seeks a skipped song', () async {
+    final backend = FakeBackend();
+    final player = _player(backend,unplayable:{4});
+    addTearDown(player.dispose);
+    await player.playTracks([track(1),track(2)]);
+    await player.playMoment(track(3),const Duration(milliseconds:500));
+    expect(player.queue.items.map((t)=>t.id),[1,3,2]);
+    expect(player.current!.id,3);
+    await player.playMoment(track(4),const Duration(milliseconds:700));
+    expect(player.queue.items.map((t)=>t.id),[1,3,2]);
+    expect(backend.seeks.single.inMilliseconds,500);
+  });
+
   test('saving during a scan preserves the incoming source queue', () async {
     final store = MemoryJsonStore();
     final player = _player(FakeBackend(), store: store);

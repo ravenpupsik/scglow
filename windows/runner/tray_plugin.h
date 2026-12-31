@@ -25,12 +25,27 @@ class TrayPlugin {
  private:
   void AddIcon();
   void ShowMenu();
+  void ShowBasicMenu();
+  void CloseMenu();
+  void DrawMenu(const flutter::EncodableList& frame);
+  static LRESULT CALLBACK PopupProc(HWND hwnd, UINT message, WPARAM wparam,
+                                    LPARAM lparam);
   void Send(const char* action);
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   HWND window_;
+  HWND popup_ = nullptr;
+  POINT anchor_{};
+  RECT work_{};
+  int session_ = 0;
+  bool open_ = false;
+  bool pinned_ = false;
+  bool moved_ = false;
+  int popup_width_ = 0;
+  bool hand_ = false;
+  bool ready_ = false;
   UINT taskbar_created_;
   bool playing_ = false;
   bool russian_ = false;

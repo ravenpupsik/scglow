@@ -382,7 +382,7 @@ class _MomentTicks extends StatelessWidget {
                     if(g.count>1){
                       showMoments(context);
                     }else{
-                      player.seek(Duration(milliseconds:times[g.first]));
+                      player.playMoment(track, Duration(milliseconds: times[g.first]));
                     }
                   },
                   child:Icon(g.count>1 ? Icons.bookmarks_rounded : Icons.bookmark_rounded,

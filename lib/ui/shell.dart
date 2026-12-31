@@ -431,6 +431,8 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   Timer? _focusIdle;
   bool _pointerOverBar = false;
   bool _barHasFocus = false;
+  bool _overTools = false;
+  bool _toolsFocused = false;
   late final Animation<double> _glowFade = CurvedAnimation(
     parent: _focusAnim,
     curve: FocusGeo.glowInterval,
@@ -469,6 +471,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       _focusIdle?.cancel();
       _pointerOverBar = false;
       _barHasFocus = false;
+      _overTools = _toolsFocused = false;
       _focusHide.value = 0;
       _app?.panel.removeListener(_onPanelChanged);
       _app?.player.removeListener(_sync);
@@ -542,9 +545,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
         _focusHide.reverse();
       }
     }
-    if (!app.focus.isOn ||
+    if (!app.focus.isOn || app.panel.isOpen) {
+      _overTools = _toolsFocused = false;
+      return;
+    }
+    if (_overTools || _toolsFocused ||
         _focusAnim.status != AnimationStatus.completed ||
-        app.panel.isOpen ||
         _pointerOverBar ||
         _barHasFocus) {
       return;
@@ -1064,7 +1070,18 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             if(inFocus && !shown && hidden<1)
                               Positioned(key:const ValueKey('focus-tools'),top:6,left:0,right:0,
                                 child:Center(child:IgnorePointer(ignoring:!app.focus.isOn,
-                                  child:Opacity(opacity:v*(1-hidden),child:const FocusTools())))),
+                                  child:Opacity(opacity:v*(1-hidden),child:Focus(
+                                    canRequestFocus:false,
+                                    onFocusChange:(focused){
+                                      _toolsFocused=focused;
+                                      _updateFocusControls();
+                                    },
+                                    child:MouseRegion(
+                                      onEnter:(_){_overTools=true; _updateFocusControls();},
+                                      onExit:(_){_overTools=false; _updateFocusControls();},
+                                      child:const FocusTools(),
+                                    ),
+                                  ))))),
                             buttons,
                             const SnackbarHost(key: ValueKey('snackbar')),
                             if (app.focus.isOn && hidden == 1)

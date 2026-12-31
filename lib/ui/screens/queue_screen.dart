@@ -5,6 +5,9 @@ import '../../app/app_services.dart';
 import '../../app/ui_state.dart';
 import '../../core/models.dart';
 import '../focus_view.dart';
+import '../format.dart';
+import '../organize.dart';
+import '../sleep_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/glass.dart';
@@ -52,6 +55,10 @@ class QueueScreen extends StatelessWidget {
           );
         }
         final upNext = player.upNext;
+        final duration = upNext.fold<int>(0, (ms, track) {
+          if (app.library.unavailableOf(track) != null) return ms;
+          return ms + (track.isPreviewOnly ? 30000 : track.durationMs);
+        });
         Widget caption(String text) =>
             Text(context.tr(text), style: AgType.ui(12, c.muted, weight: 600));
         return Stack(
@@ -63,17 +70,34 @@ class QueueScreen extends StatelessWidget {
               child: PageHeader(
                 title: 'Queue',
                 count: upNext.isEmpty ? null : '${upNext.length}',
-                trailing: GlassChip(
-                  label: 'Clear',
-                  onTap: upNext.isEmpty
-                      ? null
-                      : () {
-                          final removed = player.clearUpNext();
-                          app.messages.show('Queue cleared',
-                              action: 'Undo',
-                              onAction: () => player.restoreUpNext(removed));
-                        },
-                ),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const TimerButton(),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: context.tr('Save current and upcoming tracks'),
+                    child: GlassChip(
+                      label: 'Save queue',
+                      glyph: AgGlyph.list,
+                      onTap: () => editShelf(context, tracks: [cur, ...upNext]),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GlassChip(
+                    label: 'Clear',
+                    onTap: upNext.isEmpty
+                        ? null
+                        : () {
+                            final removed = player.clearUpNext();
+                            app.messages.show('Queue cleared',
+                                action: 'Undo',
+                                onAction: () {
+                                  if (player.current?.id == cur.id) {
+                                    player.restoreUpNext(removed);
+                                  }
+                                });
+                          },
+                  ),
+                ]),
               ),
             ),
             Positioned.fill(
@@ -92,6 +116,11 @@ class QueueScreen extends StatelessWidget {
             ),
             Positioned(
                 left: Dp.hPad + 2, top: _upNextTop, child: caption('Up next')),
+            if (duration > 0)
+              Positioned(
+                right: Dp.hPad + 2, top: _upNextTop,
+                child: Text(formatMs(duration), style: AgType.tnum(12, c.ink2)),
+              ),
             Positioned(
               left: Dp.hPad,
               right: Dp.hPad,
@@ -162,6 +191,17 @@ class _UpNextListState extends State<UpNextList> {
   double _y = 0;
 
   @override
+  void didUpdateWidget(UpNextList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A skip or queue edit during a drag invalidates its slot.
+    final from = _from;
+    if (from != null && (widget.tracks.length != oldWidget.tracks.length ||
+        widget.tracks[from].id != oldWidget.tracks[from].id)) {
+      _from = null;
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     final d = widget.debugDrag;
@@ -220,6 +260,7 @@ class _UpNextListState extends State<UpNextList> {
               });
             },
             onVerticalDragUpdate: (d) {
+              if (_from == null) return;
               final box = context.findRenderObject() as RenderBox;
               final local = box.globalToLocal(d.globalPosition);
               setState(() {
@@ -251,12 +292,20 @@ class _UpNextListState extends State<UpNextList> {
           (i > from ? i - 1 : i) == _compactSlot - 1;
       return TrackRow(
         track: t,
+        unavailable: app.library.unavailableOf(t),
+        onRemove: () {
+          final undo = app.player.removeUpcoming(i);
+          if (undo != null) {
+            app.messages.show('Removed from queue', action: 'Undo', onAction: undo);
+          }
+        },
         liked: app.library.isLiked(t),
         preview: t.isPreviewOnly,
         showLine: !lifted && i < last && !beforeSplit,
         edge: lifted || i == 0 || i == last,
         handle: handleFor(i),
-        onTap: () => app.player.playAt(app.player.queue.index + 1 + i),
+        onTap: app.library.unavailableOf(t) != null ? null
+            : () => app.player.playAt(app.player.queue.index + 1 + i),
         onLike: () => app.library.toggleLike(t),
       );
     }

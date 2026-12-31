@@ -13,11 +13,21 @@ A personal music player for Windows, built with Flutter. Listen to local files o
 
 ## Features
 
+### Mini-player and listening tools
+
+- Right-click the scglow tray icon for artwork, playback controls, seeking, volume, likes and a preview of the next track. Click the queue row to open Queue. The mouse wheel adjusts volume in 5% steps.
+- Click the pin to keep the mini-player above other windows and drag the scglow logo to move it. Press Esc with the mini-player focused or click × to dismiss it. The quotes toggle Desktop Lyrics. The moon starts a 30-minute timer or cancels an active timer.
+- **Ctrl+Shift+T** opens the sleep timer. Set 1–120 minutes or pause at the end of the current track, even with repeat enabled. The countdown continues during pauses. Changing tracks cancels the end-of-track option. Switching sources or closing the app clears the timer.
+- **Ctrl+K** searches commands, music and playlists. Use ↑, ↓ and Enter to select a result. The icons beside a track put it next or at the end of the queue. Library search and the command palette try the other English/Russian keyboard layout if the original search has no matches.
+- Queue shows the total duration of upcoming tracks with known lengths. Remove an individual entry with × and use Undo to restore it. Save queue creates a local playlist from the current and upcoming tracks.
+- Open **Listening stats** from Home, History or Ctrl+K. Compare 7 and 30 days, hover over bars for daily counts, or play your most frequent tracks. Counts come from the last 1,000 locally recorded track starts. They do not measure listening time.
+- When the main player has keyboard focus, ↑ and ↓ adjust volume in 5% steps, ← and → seek by five seconds and Space toggles playback.
+
 ### Glow Experience
 
 - Open **Settings → Glow Studio** to preview the Classic, Cinema and Orbit scenes. Adjust Focus dimming, adjacent covers, visualizer height and the controls timeout. Set the timeout to 0 to keep controls visible.
 - Save a named look in **Profiles**. Select a name to apply it, or use the icons to rename, update or delete it. Quick save and older JSON profiles still work.
-- **Ctrl+K** opens the command palette. Type a command, then use ↑, ↓ and Enter. The account menu also offers the palette and saved moments.
+- The account menu also offers the command palette, sleep timer and saved moments.
 - **Ctrl+M** bookmarks the current position. Click the bookmark above the seek bar or use **Ctrl+Shift+M** to revisit or remove a moment. Moments stay with the current library even if you clear listening history.
 - **Ctrl+Shift+L** toggles Desktop Lyrics for this session. Drag the always-on-top window to move it. Click × to close. Without timed lyrics, the window displays the artist and track title. Adjust the text size in Glow Studio.
 - In Focus, the toolbar switches between Wave, Halo and Off. The visualizer reads the playback level of scglow's Windows audio session on the default output device. If the meter is unavailable, it can use a SoundCloud waveform. Animation pauses when the window loses focus, playback stops or reduced motion is enabled.

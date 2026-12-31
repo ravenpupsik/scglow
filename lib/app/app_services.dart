@@ -22,6 +22,7 @@ import '../player/audio_backend.dart';
 import '../player/media_controls.dart';
 import '../player/player_controller.dart';
 import '../ui/cover_scene.dart' show WaveformCache;
+import '../ui/tray_popup.dart';
 import '../ui/widgets/art_image.dart';
 import 'library_controller.dart';
 import 'music_services.dart';
@@ -220,6 +221,7 @@ class AppServices {
     bool russian() => (studio.locale ?? WidgetsBinding.instance.platformDispatcher.locale).languageCode == 'ru';
     final t = tray;
     if (t != null) {
+      t.onPopup = TrayPopup(this).handle;
       void sync() {
         final cur = player.current;
         t.update(
@@ -227,7 +229,7 @@ class AppServices {
           playing: player.playing,
           hasTrack: cur != null,
           title: cur?.title ?? '',
-          artist: cur?.artist ?? '',
+          artist: cur?.artistName ?? '',
         );
       }
 

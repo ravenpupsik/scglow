@@ -1,6 +1,7 @@
 import 'strings.dart';
 import 'settings.dart';
 import 'experience.dart';
+import 'sleep_dialog.dart';
 import 'music_services.dart';
 import '../app/profile.dart';
 
@@ -458,6 +459,7 @@ class AvatarButton extends StatelessWidget {
     if(choice=='services')return manageMusic(context);
     if(choice=='commands')return showCommands(context);
     if(choice=='moments')return showMoments(context);
+    if(choice=='sleep')return showSleepTimer(context);
     if (choice == 'settings') showSettings(context);
     if (choice == 'logout') await confirmLogout(context);
     if (choice == 'update' && context.mounted) await showUpdateDialog(context);
@@ -519,7 +521,7 @@ class AvatarMenu extends PopupMenuEntry<String> {
 
   static const width = 238.0;
   @override
-  double get height => 2 * 8 + 42 + 32 + 2 * 9 + 6 * 36;
+  double get height => 2 * 8 + 42 + 32 + 2 * 9 + 7 * 36;
   @override
   bool represents(String? value) =>
       const {'settings', 'update', 'logout'}.contains(value);
@@ -653,6 +655,7 @@ class _AvatarMenuState extends State<AvatarMenu> {
           action('settings', Icons.settings_outlined, 'Settings'),
           action('commands',Icons.keyboard_command_key_rounded,'Command Palette'),
           action('moments',Icons.bookmarks_outlined,'Favorite moments'),
+          action('sleep', Icons.bedtime_outlined, 'Sleep timer'),
           action('services', Icons.library_music_outlined, 'Music services'),
           ListenableBuilder(
             listenable: app.updates,

@@ -9,6 +9,7 @@ import '../../core/models.dart';
 import '../../platform/open_url.dart';
 import '../focus_view.dart';
 import '../motion.dart';
+import '../listening_stats.dart';
 import '../organize.dart';
 import '../music_services.dart';
 import '../strings.dart';
@@ -635,6 +636,8 @@ class _DiscoveryState extends State<Discovery> {
         ],
       ),
       actions: [
+        Tooltip(message: t('Listening stats'),
+          child: icon(Icons.bar_chart_rounded, 'Listening stats', () => showListeningStats(context))),
         pill(
           t('History'),
           () => go(Destination.history),
@@ -672,6 +675,8 @@ class _DiscoveryState extends State<Discovery> {
               },
             ),
       actions: [
+        Tooltip(message: t('Listening stats'),
+          child: icon(Icons.bar_chart_rounded, 'Listening stats', () => showListeningStats(context))),
         pill(t(col.recording ? 'Pause history' : 'Resume history'), () {
           col.recording = !col.recording;
           col.save();

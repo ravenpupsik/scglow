@@ -15,6 +15,7 @@ import 'screens/playlists_screen.dart';
 import 'screens/queue_screen.dart';
 import 'screens/track_screen.dart';
 import 'settings.dart';
+import 'sleep_dialog.dart';
 import 'shell.dart';
 import 'theme/tokens.dart';
 
@@ -170,8 +171,6 @@ class _ShortcutsState extends State<_Shortcuts> {
     if (t == null) return;
     var to = p.position.value + by;
     if (to < Duration.zero) to = Duration.zero;
-    final end = Duration(milliseconds: t.durationMs);
-    if (t.durationMs > 0 && to > end) to = end;
     p.seek(to);
   }
 
@@ -185,6 +184,7 @@ class _ShortcutsState extends State<_Shortcuts> {
       },
       child: CallbackShortcuts(
         bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true, includeRepeats: false): () => showSleepTimer(context),
           const SingleActivator(LogicalKeyboardKey.keyK, control:true,includeRepeats:false):()=>showCommands(context),
           const SingleActivator(LogicalKeyboardKey.keyM, control:true,includeRepeats:false):()=>saveMoment(context),
           const SingleActivator(LogicalKeyboardKey.keyM, control:true,shift:true,includeRepeats:false):()=>showMoments(context),
@@ -218,6 +218,17 @@ class _ShortcutsState extends State<_Shortcuts> {
             }
             final down = e is KeyDownEvent;
             final key = e.logicalKey;
+            final keys = HardwareKeyboard.instance;
+            if (keys.isAltPressed || keys.isControlPressed || keys.isMetaPressed) {
+              return KeyEventResult.ignored;
+            }
+            if ((down || e is KeyRepeatEvent) &&
+                (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown)) {
+              final player = app.player;
+              player.setVolume((player.muted ? 0.0 : player.volume) +
+                  (key == LogicalKeyboardKey.arrowUp ? 5 : -5));
+              return KeyEventResult.handled;
+            }
             if (down && key == LogicalKeyboardKey.space) {
               app.player.togglePlay();
               return KeyEventResult.handled;

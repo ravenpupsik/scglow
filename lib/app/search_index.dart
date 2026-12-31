@@ -6,7 +6,10 @@ class SearchIndex {
     for (final t in tracks) {
       if (!seen.add(t.id)) continue;
       _tracks.add(t);
-      _hay.add(normalize('${t.title} ${t.artist}'));
+      final artist = t.artistName == t.artist
+          ? t.artist
+          : '${t.artist} ${t.artistName}';
+      _hay.add(normalize('${t.title} $artist'));
     }
   }
 
@@ -15,15 +18,31 @@ class SearchIndex {
 
   int get length => _tracks.length;
 
-  static String normalize(String s) => s.toLowerCase().trim();
+  static String normalize(String s) =>
+      s.toLowerCase().trim().replaceAll('ё', 'е');
 
-  List<Track> search(String query) {
+  // Only try the other keyboard layout when the literal search found nothing.
+  static String otherLayout(String query) {
+    const en = "qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+    const ru = 'йцукенгшщзхъфывапролджэячсмитьбю';
+    final s = query.trim().toLowerCase();
+    if (s.length < 3) return s;
+    final fromRussian = RegExp('[а-яё]').hasMatch(s);
+    final (from, to) = fromRussian ? (ru, en) : (en, ru);
+    return s.split('').map((ch) {
+      final i = from.indexOf(ch);
+      return i < 0 ? ch : to[i];
+    }).join();
+  }
+
+  List<Track> search(String query) => matches(query).toList();
+
+  Iterable<Track> matches(String query) sync* {
     final words = normalize(query)
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)
         .toList();
-    if (words.isEmpty) return const [];
-    final out = <Track>[];
+    if (words.isEmpty) return;
     for (var i = 0; i < _hay.length; i++) {
       final h = _hay[i];
       var ok = true;
@@ -33,9 +52,8 @@ class SearchIndex {
           break;
         }
       }
-      if (ok) out.add(_tracks[i]);
+      if (ok) yield _tracks[i];
     }
-    return out;
   }
 }
 
@@ -50,14 +68,17 @@ enum LikesSort {
 }
 
 List<LikedTrack> sortLikes(List<LikedTrack> items, LikesSort sort) {
-  return [...items]..sort((a, b) => sort == LikesSort.dateLiked
-      ? b.likedAt.compareTo(a.likedAt)
-      : compareTracks(a.track, b.track, sort));
+  return [...items]..sort(
+    (a, b) => sort == LikesSort.dateLiked
+        ? b.likedAt.compareTo(a.likedAt)
+        : compareTracks(a.track, b.track, sort),
+  );
 }
 
 int compareTracks(Track a, Track b, LikesSort sort) {
   int byText(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
-  int first(int result, String a, String b) => result != 0 ? result : byText(a, b);
+  int first(int result, String a, String b) =>
+      result != 0 ? result : byText(a, b);
   return switch (sort) {
     LikesSort.dateLiked => 0,
     LikesSort.title => first(byText(a.title, b.title), a.artist, b.artist),

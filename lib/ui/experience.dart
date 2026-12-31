@@ -2,14 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_services.dart';
+import '../app/search_index.dart';
 import '../app/ui_state.dart';
+import '../core/models.dart';
+import '../player/play_queue.dart';
 import 'format.dart';
 import 'motion.dart';
 import 'music_services.dart';
 import 'organize.dart';
 import 'settings.dart';
+import 'sleep_dialog.dart';
+import 'listening_stats.dart';
 import 'strings.dart';
 import 'theme/tokens.dart';
+import 'widgets/art_image.dart';
 
 void saveMoment(BuildContext context) {
   final a = AppScope.of(context);
@@ -108,21 +114,10 @@ Future<void> showMoments(BuildContext context) async {
                           ? null
                           : () async {
                               Navigator.pop(ctx);
-                              if (p.current?.id != t.id) {
-                                final index = p.queue.items.indexWhere(
-                                  (e) => e.id == t.id,
-                                );
-                                if (index >= 0) {
-                                  await p.playAt(index);
-                                } else {
-                                  await p.playTracks([t]);
-                                }
-                              }
-                              if (p.current?.id != t.id || p.loading) return;
-                              await p.seek(Duration(milliseconds: m.ms));
-                              if (p.current?.id == t.id && !p.playing) {
-                                await p.play();
-                              }
+                              await p.playMoment(
+                                t,
+                                Duration(milliseconds: m.ms),
+                              );
                             },
                     );
                   },
@@ -135,12 +130,21 @@ Future<void> showMoments(BuildContext context) async {
   );
 }
 
-typedef _Command = ({
-  String title,
-  IconData icon,
-  String shortcut,
-  VoidCallback run,
-});
+class _Command {
+  const _Command(
+    this.title,
+    this.icon,
+    this.run, {
+    this.shortcut = '',
+    this.subtitle,
+    this.track,
+  });
+  final String title, shortcut;
+  final String? subtitle;
+  final IconData icon;
+  final VoidCallback run;
+  final Track? track;
+}
 
 Future<void> showCommands(BuildContext context) async {
   final a = AppScope.of(context);
@@ -151,7 +155,7 @@ Future<void> showCommands(BuildContext context) async {
     IconData icon,
     VoidCallback run, [
     String shortcut = '',
-  ]) => list.add((title: title, icon: icon, run: run, shortcut: shortcut));
+  ]) => list.add(_Command(title, icon, run, shortcut: shortcut));
   void go(AppRoute route) {
     a.focus.exit();
     a.panel.close();
@@ -168,6 +172,17 @@ Future<void> showCommands(BuildContext context) async {
     Icons.bookmarks_outlined,
     () => showMoments(context),
     'Ctrl+Shift+M',
+  );
+  add(
+    'Sleep timer',
+    Icons.bedtime_outlined,
+    () => showSleepTimer(context),
+    'Ctrl+Shift+T',
+  );
+  add(
+    'Listening stats',
+    Icons.bar_chart_rounded,
+    () => showListeningStats(context),
   );
   if (p.hasTrack) {
     add(
@@ -196,6 +211,29 @@ Future<void> showCommands(BuildContext context) async {
     );
     add('Next track', Icons.skip_next_rounded, p.next);
     add('Previous track', Icons.skip_previous_rounded, p.previous);
+    add(p.muted ? 'Unmute' : 'Mute', Icons.volume_up_outlined, p.toggleMute);
+    add(
+      p.shuffle ? 'Shuffle off' : 'Shuffle on',
+      Icons.shuffle,
+      p.toggleShuffle,
+    );
+    add(
+      switch (p.repeat) {
+        LoopMode.off => 'Repeat all',
+        LoopMode.all => 'Repeat one',
+        LoopMode.one => 'Repeat off',
+      },
+      Icons.repeat_rounded,
+      p.cycleRepeat,
+    );
+    add(
+      'Save queue',
+      Icons.playlist_add_rounded,
+      () => editShelf(
+        context,
+        tracks: [if (p.current != null) p.current!, ...p.upNext],
+      ),
+    );
   }
   add(
     a.desktopLyrics.value ? 'Hide desktop lyrics' : 'Desktop Lyrics',
@@ -248,14 +286,15 @@ Future<void> showCommands(BuildContext context) async {
   final selected = await glassDialog<_Command>(
     context,
     'Command Palette',
-    (ctx) => _Palette(list),
+    (ctx) => _Palette(list, go),
   );
   if (context.mounted) selected?.run();
 }
 
 class _Palette extends StatefulWidget {
-  const _Palette(this.commands);
+  const _Palette(this.commands, this.go);
   final List<_Command> commands;
+  final ValueChanged<AppRoute> go;
   @override
   State<_Palette> createState() => _PaletteState();
 }
@@ -264,6 +303,7 @@ class _PaletteState extends State<_Palette> {
   final scroll = ScrollController();
   String query = '';
   int index = 0;
+  List<_Command>? _matches;
   late final node = FocusNode(
     onKeyEvent: (node, event) {
       if (event is KeyUpEvent || items.isEmpty) return KeyEventResult.ignored;
@@ -293,13 +333,62 @@ class _PaletteState extends State<_Palette> {
       return KeyEventResult.handled;
     },
   );
-  List<_Command> get items => widget.commands
-      .where(
-        (e) => '${e.title} ${context.tr(e.title)} ${e.shortcut}'
-            .toLowerCase()
-            .contains(query),
-      )
-      .toList();
+  List<_Command> get items => _matches ??= _find();
+
+  List<_Command> _find() {
+    if (query.isEmpty) return widget.commands;
+    final rows = _findLiteral(query);
+    if (rows.isNotEmpty) return rows;
+    final other = SearchIndex.otherLayout(query);
+    return other == query ? rows : _findLiteral(other);
+  }
+
+  List<_Command> _findLiteral(String query) {
+    final app = AppScope.of(context);
+    final lib = app.library;
+    final words = query.split(RegExp(r'\s+'));
+    bool matches(String value) =>
+        words.every(SearchIndex.normalize(value).contains);
+    final commands = widget.commands.where(
+      (e) => matches(
+        '${e.title} ${translateLabel(e.title, russian: true)} ${e.shortcut}',
+      ),
+    );
+    final music = <_Command>[
+      for (final t in lib.quickMatches(query))
+        _Command(
+          t.title,
+          Icons.play_arrow_rounded,
+          () => app.player.playNow(t),
+          subtitle: t.artistName,
+          track: t,
+        ),
+      for (final s
+          in lib.collection.shelves.where((s) => matches(s.name)).take(5))
+        _Command(
+          s.name,
+          Icons.playlist_play_rounded,
+          () => widget.go(BrowseRoute(Destination.shelf, id: s.id)),
+          subtitle: context.tr('My playlists'),
+        ),
+      for (final p in lib.playlists.where((p) => matches(p.title)).take(5))
+        _Command(
+          p.title,
+          Icons.library_music_rounded,
+          () => widget.go(PlaylistRoute(p.id)),
+          subtitle: context.tr('Playlists'),
+        ),
+    ];
+    return [...commands, ...music];
+  }
+
+  void enqueue(Track track, {required bool next}) {
+    final app = AppScope.of(context);
+    final ok = next ? app.player.playNext(track) : app.player.addToQueue(track);
+    if (ok) app.messages.show(next ? 'Playing next' : 'Added to queue');
+    Navigator.pop(context);
+  }
+
   @override
   void dispose() {
     node.dispose();
@@ -321,7 +410,7 @@ class _PaletteState extends State<_Palette> {
             filled: true,
             fillColor: c.glassHover,
             prefixIcon: const Icon(Icons.search_rounded),
-            hintText: context.tr('Find a command'),
+            hintText: context.tr('Commands, music and playlists'),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(16),
               borderSide: BorderSide.none,
@@ -330,7 +419,8 @@ class _PaletteState extends State<_Palette> {
           onChanged: (v) {
             if (scroll.hasClients) scroll.jumpTo(0);
             setState(() {
-              query = v.trim().toLowerCase();
+              query = SearchIndex.normalize(v);
+              _matches = null;
               index = 0;
             });
           },
@@ -369,21 +459,59 @@ class _PaletteState extends State<_Palette> {
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            row.icon,
-                            size: 19,
-                            color: index == i ? c.accent : c.ink2,
-                          ),
+                          if (row.track != null)
+                            ArtImage(url: row.track!.artworkUrl, size: 32)
+                          else
+                            Icon(
+                              row.icon,
+                              size: 19,
+                              color: index == i ? c.accent : c.ink2,
+                            ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              ctx.tr(row.title),
-                              style: AgType.ui(14, c.ink, weight: 550),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  row.subtitle == null
+                                      ? ctx.tr(row.title)
+                                      : row.title,
+                                  style: AgType.ui(14, c.ink, weight: 550),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (row.subtitle != null)
+                                  Text(
+                                    row.subtitle!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AgType.ui(11, c.ink2),
+                                  ),
+                              ],
                             ),
                           ),
-                          Text(row.shortcut, style: AgType.ui(11, c.muted)),
+                          if (row.track case final track?) ...[
+                            Tooltip(
+                              message: ctx.tr('Play next'),
+                              child: actionIcon(
+                                ctx,
+                                Icons.playlist_play_rounded,
+                                'Play next',
+                                () => enqueue(track, next: true),
+                              ),
+                            ),
+                            Tooltip(
+                              message: ctx.tr('Add to queue'),
+                              child: actionIcon(
+                                ctx,
+                                Icons.add_rounded,
+                                'Add to queue',
+                                () => enqueue(track, next: false),
+                              ),
+                            ),
+                          ] else
+                            Text(row.shortcut, style: AgType.ui(11, c.muted)),
                         ],
                       ),
                     ),
@@ -436,6 +564,16 @@ class FocusTools extends StatelessWidget {
                 Icons.bookmarks_outlined,
                 'Favorite moments',
                 () => showMoments(context),
+              ),
+              ListenableBuilder(
+                listenable: a.player.sleep,
+                builder: (ctx, _) => actionIcon(
+                  ctx,
+                  Icons.bedtime_outlined,
+                  'Sleep timer',
+                  () => showSleepTimer(ctx),
+                  active: a.player.sleep.active,
+                ),
               ),
               ValueListenableBuilder(
                 valueListenable: a.desktopLyrics,

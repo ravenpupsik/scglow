@@ -35,6 +35,7 @@ enum AgGlyph {
   logout,
   sun,
   moon,
+  pin,
   check,
   chevron,
   note,
@@ -278,11 +279,18 @@ class AgIconPainter extends CustomPainter {
           canvas.drawLine(p(.5, .5) + d * (r * 1.6), p(.5, .5) + d * (r * 2.2), stroke(1.2));
         }
       case AgGlyph.moon:
-        final r = s * .22;
-        canvas.drawCircle(p(.5, .5), r, stroke(1.3));
-        canvas.drawOval(
-            Rect.fromLTRB(s * .5 - r * .05, s * .5 - r * .75, s * .5 + r * 1.05, s * .5 + r * .45),
-            stroke(1.2));
+        canvas.drawPath(Path()
+          ..moveTo(s * .48, s * .17)
+          ..cubicTo(s * .06, s * .21, s * .07, s * .84, s * .52, s * .84)
+          ..quadraticBezierTo(s * .74, s * .84, s * .84, s * .62)
+          ..quadraticBezierTo(s * .42, s * .64, s * .48, s * .17)
+          ..close(), fill);
+      case AgGlyph.pin:
+        canvas.drawPath(Path()..addPolygon([
+          p(.29,.20), p(.71,.20), p(.62,.30), p(.62,.48),
+          p(.76,.62), p(.24,.62), p(.38,.48), p(.38,.30),
+        ], true), stroke(1.35)..strokeJoin = StrokeJoin.round);
+        line(.5,.62,.5,.85,1.35);
       case AgGlyph.check:
         line(.22, .52, .42, .72, 1.6);
         line(.42, .72, .80, .28, 1.6);

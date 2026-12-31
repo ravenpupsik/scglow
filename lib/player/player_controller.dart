@@ -10,11 +10,12 @@ import '../core/models.dart';
 import 'audio_backend.dart';
 import 'media_controls.dart';
 import 'play_queue.dart';
+import 'sleep_timer.dart';
 
 // How the current track changed, for the Focus stack and capsule animations.
 enum TrackMove { forward, backward, fade }
 
-enum _Via { jump, next, previous, replace }
+enum _Via { jump, next, previous, replace, resume }
 
 class PlayerController extends ChangeNotifier {
   PlayerController({
@@ -88,6 +89,14 @@ class PlayerController extends ChangeNotifier {
   final void Function(String message)? onMessage;
   final PlayQueue queue;
   final DateTime Function() _clock;
+  late final sleep = SleepTimer(_sleepNow, _clock);
+  bool _pauseOnOpen = false;
+
+  Future<void> _sleepNow() async {
+    _pauseOnOpen = _loading;
+    if (_loaded || _playing) await _backend.pause();
+    onMessage?.call('Sleep timer finished');
+  }
   final List<StreamSubscription<Object?>> _subs = [];
 
   final ValueNotifier<Duration> position = ValueNotifier(Duration.zero);
@@ -127,7 +136,7 @@ class PlayerController extends ChangeNotifier {
     lastMove = switch (via) {
       _Via.next => TrackMove.forward,
       _Via.previous => TrackMove.backward,
-      _Via.replace => TrackMove.fade,
+      _Via.replace || _Via.resume => TrackMove.fade,
       _Via.jump => index == queue.nextIndex()
           ? TrackMove.forward
           : index == queue.previousIndex()
@@ -180,8 +189,33 @@ class PlayerController extends ChangeNotifier {
     await _playIndex(queue.index);
   }
 
+  // A bookmark is an explicit seek, including the final seconds of a track.
+  Future<void> playMoment(Track track, Duration at) async {
+    if (_loading || !_playable(track) || at.isNegative) return;
+    final same = current?.id == track.id;
+    final stale = !_playing && _pausedAt != null &&
+        _clock().difference(_pausedAt!) >= stalePause;
+    if (same && _loaded && !stale) {
+      final request = _request;
+      await seek(at);
+      if (request == _request && !_playing) await _backend.play();
+      return;
+    }
+    var index = same ? queue.index : queue.items.indexWhere((t) => t.id == track.id);
+    if (index < 0) {
+      index = queue.index + 1;
+      queue.playNext(track);
+    }
+    await _playIndex(index, moment: at, refreshing: same && _loaded);
+  }
+
   Future<void> _playIndex(int index,
-      {Duration? startAt, bool retry = false, bool refreshing = false, _Via via = _Via.jump}) async {
+      {Duration? startAt, Duration? moment, bool retry = false, bool refreshing = false, _Via via = _Via.jump}) async {
+    if (index < 0 || index >= queue.length) return;
+    if (!retry && !refreshing) {
+      _pauseOnOpen = false;
+      if (sleep.afterTrack && via != _Via.resume) sleep.cancel();
+    }
     final request = ++_request;
     if (!retry) {
       _retried = false;
@@ -200,14 +234,14 @@ class PlayerController extends ChangeNotifier {
       }
       _loading = true;
       _loaded = false;
-      _rawPosition = startAt ?? Duration.zero;
+      _rawPosition = moment ?? startAt ?? Duration.zero;
       _openedAt = _rawPosition;
       position.value = _rawPosition;
       duration.value = Duration(milliseconds: track.durationMs);
       notifyListeners();
       try {
         final resume = startAt != null && startAt > Duration.zero;
-        final stream = await _resolve(track, preferProgressive: resume);
+        final stream = await _resolve(track, preferProgressive: resume || moment != null);
         if (request != _request) return;
         _resolvedAt = _clock();
         _lastError = null;
@@ -223,20 +257,33 @@ class PlayerController extends ChangeNotifier {
         }
         _isPreview = stream.isPreview || track.isPreviewOnly;
         if (_isPreview) duration.value = const Duration(seconds: 30);
-        final atStart = await _backend.open(stream.url, start: startAt);
+        final atStart = await _backend.open(stream.url, start: startAt, play: moment == null && !_pauseOnOpen);
         if (request != _request) return;
-        if (!atStart) {
+        if (moment != null) {
+          await _backend.seek(moment);
+          if (request != _request) return;
+        } else if (!atStart) {
           _openedAt = Duration.zero;
           _rawPosition = Duration.zero;
           position.value = Duration.zero;
         }
         await _backend.setVolume(_muted ? 0 : _volume);
         if (request != _request) return;
+        if (moment != null && !_pauseOnOpen) {
+          await _backend.play();
+          if (request != _request) return;
+        }
         _loaded = true;
         // A refreshed stream continues the same listen unless we skipped a track.
         if (guard > 0 || (!retry && !refreshing)) onStarted?.call(track);
         _setResume(null, null);
         await _controls?.setTrack(track);
+        if (request != _request) return;
+        if (_pauseOnOpen) {
+          _pauseOnOpen = false;
+          await _backend.pause();
+          if (request != _request) return;
+        }
         _loading = false;
         _saveSoon();
         notifyListeners();
@@ -246,6 +293,7 @@ class PlayerController extends ChangeNotifier {
         onUnavailable?.call(track, e.reason);
         final i = queue.index;
         queue.remove(track.id);
+        moment = null;
         startAt = null;
         if (queue.isEmpty) break;
         if (i >= queue.length) {
@@ -276,6 +324,18 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> playAt(int index) => _playIndex(index);
 
+  /// Start a search result without replacing the rest of the queue.
+  Future<void> playNow(Track track) async {
+    if (!_playable(track)) return;
+    if (current?.id == track.id) {
+      await play();
+      return;
+    }
+    final next = queue.index + 1;
+    queue.playNext(track);
+    await _playIndex(next, via: _Via.next);
+  }
+
   // A saved position belongs to one track and is never applied to another.
   void _setResume(Track? track, Duration? at) {
     _resumeAt = track == null ? null : at;
@@ -290,7 +350,7 @@ class PlayerController extends ChangeNotifier {
     if (!_loaded) {
       if (!_loading) {
         final at = _resumeFor(track);
-        await _playIndex(queue.index, startAt: at);
+        await _playIndex(queue.index, startAt: at, via: _Via.resume);
       }
       return;
     }
@@ -335,6 +395,9 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> seek(Duration to) async {
+    final end = duration.value;
+    if (to.isNegative) to = Duration.zero;
+    if (end > Duration.zero && to > end) to = end;
     if (!_loaded) {
       final t = current;
       if (t != null) _setResume(t, to);
@@ -342,6 +405,7 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     position.value = to;
+    _rawPosition = to;
     await _backend.seek(to);
   }
 
@@ -377,6 +441,18 @@ class PlayerController extends ChangeNotifier {
     queue.moveUpNext(from, to);
     _saveSoon();
     notifyListeners();
+  }
+
+  VoidCallback? removeUpcoming(int offset) {
+    final restore = queue.removeUpcoming(offset);
+    if (restore == null) return null;
+    _saveSoon();
+    notifyListeners();
+    return () {
+      if (!restore()) return;
+      _saveSoon();
+      notifyListeners();
+    };
   }
 
   List<Track> clearUpNext() {
@@ -416,6 +492,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> stop({bool preserve=false}) async {
+    sleep.cancel();
+    _pauseOnOpen = false;
     _request++;
     _awaitingRestore = preserve;
     _loading = false;
@@ -456,6 +534,12 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _onCompleted() async {
+    if (sleep.afterTrack) {
+      sleep.cancel();
+      _stopAtEnd();
+      onMessage?.call('Sleep timer finished');
+      return;
+    }
     final i = queue.nextIndex(auto: true);
     if (i == null) {
       _stopAtEnd();
@@ -609,15 +693,17 @@ class PlayerController extends ChangeNotifier {
               .where((r) => r.name == data['repeat'])
               .firstOrNull ??
           LoopMode.off;
-      _volume = ((data['volume'] as num?) ?? 70).toDouble();
+      _volume = ((data['volume'] as num?) ?? 70).clamp(0, 100).toDouble();
       _muted = (data['muted'] as bool?) ?? false;
       final pos = Duration(milliseconds: (data['positionMs'] as int?) ?? 0);
       final cur = queue.current;
       if (cur != null) {
-        _setResume(cur, pos);
-        position.value = pos;
         duration.value = Duration(
             milliseconds: cur.isPreviewOnly ? 30000 : cur.durationMs);
+        // Cached duration is only an estimate, especially during a rescan.
+        final at = pos.isNegative ? Duration.zero : pos;
+        _setResume(cur, at);
+        position.value = at;
         await _controls?.setTrack(cur);
         await _controls?.setPlaying(false);
       }
@@ -627,11 +713,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   Map<String, dynamic> snapshot() {
-    final items = queue.items;
-    final from = (queue.index - 50).clamp(0, items.length);
-    final to = (queue.index + 1000).clamp(0, items.length);
+    final from = (queue.index - 50).clamp(0, queue.length);
+    final to = (queue.index + 1000).clamp(0, queue.length);
     return {
-      'queue': items.sublist(from, to).map((t) => t.toJson()).toList(),
+      'queue': [for (var i = from; i < to; i++) queue.trackAt(i).toJson()],
       'index': queue.index - from,
       'positionMs': (_loaded ? _rawPosition : (_resumeAt ?? Duration.zero))
           .inMilliseconds,
@@ -662,6 +747,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> shutdown() async {
+    sleep.cancel();
     _saveTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
@@ -672,6 +758,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    sleep.dispose();
     _saveTimer?.cancel();
     for (final s in _subs) {
       s.cancel();

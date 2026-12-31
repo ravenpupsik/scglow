@@ -1,6 +1,41 @@
 import 'package:flutter/widgets.dart';
 
 const _ru = <String, String>{
+  "Paused": "Пауза",
+  "Pin above windows": "Поверх окон",
+  "Commands, music and playlists": "Команды, музыка и плейлисты",
+  "Playing next": "Трек будет следующим",
+  "Added to queue": "Добавлено в очередь",
+  "Remove from queue": "Убрать из очереди",
+  "Removed from queue": "Трек убран из очереди",
+  "Save queue": "Сохранить очередь",
+  "Save current and upcoming tracks": "Сохранить текущий и следующие треки",
+  "Sleep timer": "Таймер сна",
+  "Sleep timer finished": "Таймер сна остановил воспроизведение",
+  "Pause in 30 min": "Пауза через 30 мин",
+  "End of this track": "В конце трека",
+  "Pause scheduled": "Пауза запланирована",
+  "Pause after": "Пауза через",
+  "min": "мин",
+  "Cancel timer": "Отменить таймер",
+  "Start timer": "Запустить таймер",
+  "Pause at end of track": "Пауза в конце трека",
+  "Only playback will pause. The timer also works in the tray.": "Таймер поставит музыку на паузу, даже если свернуть scglow в трей.",
+  "Listening stats": "Статистика",
+  "7 days": "7 дней",
+  "30 days": "30 дней",
+  "Plays": "Запусков",
+  "Active days": "Дней с музыкой",
+  "Top tracks": "Топ треков",
+  "Top artists": "Топ артистов",
+  "Play top tracks": "Слушать топ",
+  "Based on up to 1,000 saved plays on this device.": "По последним 1 000 запускам треков на этом устройстве.",
+  "History is paused. Only saved plays are shown.": "Запись истории на паузе. Показаны сохранённые прослушивания.",
+  "Open scglow": "Открыть scglow",
+  "Quit": "Выйти",
+  "Volume": "Громкость",
+  "Seek": "Перемотка",
+  "End of queue": "Конец очереди",
   "New profile":"Новый профиль",
   "Rename profile":"Переименовать профиль",
   "Delete profile":"Удалить профиль",
@@ -352,13 +387,16 @@ const _ru = <String, String>{
       "У новой версии отсутствует контрольная сумма SHA-256.",
 };
 
+String translateLabel(String source, {required bool russian}) =>
+    russian ? _ru[source] ?? source : source;
+
 extension ScStrings on BuildContext {
   String tr(String source) {
     final ru = Localizations.maybeLocaleOf(this)?.languageCode == 'ru';
     if (source == 'Shortcut list') {
       return ru
-          ? 'Ctrl + K    Палитра команд\nCtrl + M    Сохранить момент\nCtrl + Shift + M    Любимые моменты\nCtrl + Shift + L    Текст поверх окон\nCtrl + ,    Настройки\nCtrl + F    Поиск\nAlt + ← / →    Назад и вперёд\nПробел    Пауза или воспроизведение\n← / →    Перемотка на 5 секунд\nEsc    Закрыть панель'
-          : 'Ctrl + K    Command Palette\nCtrl + M    Save moment\nCtrl + Shift + M    Favorite moments\nCtrl + Shift + L    Desktop Lyrics\nCtrl + ,    Settings\nCtrl + F    Search\nAlt + ← / →    Back and forward\nSpace    Play or pause\n← / →    Seek 5 seconds\nEsc    Close panel';
+          ? 'Ctrl + K    Команды, музыка и плейлисты\nCtrl + M    Сохранить момент\nCtrl + Shift + M    Любимые моменты\nCtrl + Shift + L    Текст поверх окон\nCtrl + Shift + T    Таймер сна\nCtrl + ,    Настройки\nCtrl + F    Поиск\nAlt + ← / →    Назад и вперёд\nПробел    Пауза или воспроизведение\n← / →    Перемотка на 5 секунд\n↑ / ↓    Громкость ±5%\nEsc    Закрыть панель'
+          : 'Ctrl + K    Commands, music and playlists\nCtrl + M    Save moment\nCtrl + Shift + M    Favorite moments\nCtrl + Shift + L    Desktop Lyrics\nCtrl + Shift + T    Sleep timer\nCtrl + ,    Settings\nCtrl + F    Search\nAlt + ← / →    Back and forward\nSpace    Play or pause\n← / →    Seek 5 seconds\n↑ / ↓    Volume ±5%\nEsc    Close panel';
     }
     if (source == 'Profile description') {
       return ru
@@ -396,6 +434,6 @@ extension ScStrings on BuildContext {
     if (RegExp(r'^\d+ tracks$').hasMatch(source)) {
       return 'Треков · ${source.split(' ').first}';
     }
-    return _ru[source] ?? source;
+    return translateLabel(source, russian: ru);
   }
 }
